@@ -32,8 +32,9 @@ Done:
 - Pre-sale (testnet, until mainnet): price rounds, card checkout or crypto to the treasury, password-sealed IOU files made by the Rust core, opened and shared from the phone
 - Earnings: live rate, session counter, reward breakdown and node status from your own Ego Desktop (direct or forwarded by other gateways), and rewards paid on chain
 - EGUSD: balance, convert EGOC and pay EGUSD; payments made with no node in reach wait on the phone and go out in order once one answers, with retry and cancel
+- Shielded EGOC: notes found in the pool from every device (Ego Desktop, extension, phones), shield in fixed-size notes, unshield with zero-knowledge proofs made on the phone
 
-Next, ported from the iPhone app: shielded coins, other coins, local gateways on Wi-Fi.
+Next, ported from the iPhone app: other coins, local gateways on Wi-Fi.
 
 ## Build
 

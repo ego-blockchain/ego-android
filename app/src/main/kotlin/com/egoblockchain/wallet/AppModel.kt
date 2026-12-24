@@ -101,6 +101,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val messenger by lazy { MessengerStore(this, account) }
     val storage by lazy { StorageStore(this) }
     val explorer by lazy { ExplorerTabs(this) }
+    val shielded by lazy { ShieldedStore(this) }
     val buyBook by lazy { com.egoblockchain.egokit.BuyBook(File(getApplication<Application>().filesDir, "buys.json")) }
     val presaleFolder: File get() = File(getApplication<Application>().filesDir, "Pre-sale IOUs")
     val presaleAddresses: Pair<String, String>? get() = key?.let { com.egoblockchain.egokit.Presale.mainnetAddress(it.publicKey) to it.address(EgoChain.TESTNET) }
@@ -314,6 +315,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         authenticator.forget()
         account.forget()
         messenger.forget()
+        shielded.forget()
         prefs.edit().remove("ego.wallet.address").remove("ego.wallet.address.mainnet").apply()
         key = null
         _state.value = State(phase = Phase.ONBOARDING, network = EgoNetwork.current)
