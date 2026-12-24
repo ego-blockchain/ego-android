@@ -28,8 +28,9 @@ Done:
 - Explorer: .eo sites checked on the phone (owner signature and every file fingerprint), the web over HTTPS, tabs, downloads, and window.ego for .eo apps (address sharing and contract calls, each approved on the phone)
 - P2P Trade (in Settings): the offer book for every coin with prices, limits and trader records, posting and closing EGOC offers
 - Staking, Governance and theft holds (in Settings): stake and unstake, stake and knowledge votes with hidden answers revealed by the phone, new proposals with knowledge tests, spam reports, hold votes, appeals and return votes
+- Buy (mainnet, from January 1, 2027): card or crypto through the payment server, receipts checked against the sale wallet's signature, coins claimed to the wallet
 
-Next, ported from the iPhone app: Buy, Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
+Next, ported from the iPhone app: Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
 
 ## Build
 

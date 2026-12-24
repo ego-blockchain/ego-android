@@ -95,6 +95,10 @@ fun qrBitmap(text: String, size: Int = 512): Bitmap? = runCatching {
 @Composable
 fun WalletScreen(model: AppModel, state: AppModel.State) {
     var sheet by remember { mutableStateOf<String?>(null) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    when (page) {
+        "buy" -> { BuyScreen(model, state) { page = null }; return }
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
@@ -103,6 +107,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         item { PageTitle("Wallet", trailing = { RefreshButton(state.refreshing) { model.refresh() } }) }
         item { BalanceCard(state, onSend = { sheet = "send" }, onReceive = { sheet = "receive" }) }
         state.error?.let { item { ProblemBanner(it) } }
+        item { BuyCard { page = "buy" } }
         item { SectionLabel("Activity") }
         if (state.history.isEmpty()) {
             item {

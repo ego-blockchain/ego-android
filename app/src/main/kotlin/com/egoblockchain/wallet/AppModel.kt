@@ -92,6 +92,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val messenger by lazy { MessengerStore(this, account) }
     val storage by lazy { StorageStore(this) }
     val explorer by lazy { ExplorerTabs(this) }
+    val buyBook by lazy { com.egoblockchain.egokit.BuyBook(File(getApplication<Application>().filesDir, "buys.json")) }
 
     fun launch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job = viewModelScope.launch(block = block)
 
@@ -507,5 +508,33 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
         refresh()
         return tx.hash to false
+    }
+
+    suspend fun followPurchase(purchase: com.egoblockchain.egokit.Buy.Purchase): com.egoblockchain.egokit.Buy.Purchase {
+        var p = purchase
+        if (p.voucher == null && !p.received) {
+            p = com.egoblockchain.egokit.Buy.refresh(p)
+            buyBook.save(p)
+        }
+        val voucher = p.voucher ?: return p
+        if (p.received) return p
+        val k = key ?: return p
+        if (k.address != p.address) return p
+        if (p.claimTx.isNotEmpty()) {
+            val sent = p.claimTx
+            if (runCatching { perform { it.isConfirmed(sent) } }.getOrDefault(false)) {
+                p = p.copy(status = "received")
+                buyBook.save(p)
+                refresh()
+                return p
+            }
+            if (System.currentTimeMillis() / 1000 - p.claimSentAt < com.egoblockchain.egokit.Buy.CLAIM_RESEND_AFTER) return p
+        }
+        val info = perform { it.nonce(k.address) }
+        val tx = withContext(Dispatchers.Default) { com.egoblockchain.egokit.Buy.claim(k, voucher, info.next) }
+        val hash = submit(tx)
+        p = p.copy(claimTx = hash, claimSentAt = System.currentTimeMillis() / 1000, status = "claiming")
+        buyBook.save(p)
+        return p
     }
 }
