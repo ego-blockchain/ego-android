@@ -21,7 +21,9 @@ import java.security.MessageDigest
 object Service {
     const val BASE = "https://pay.egoblockchain.com"
 
-    class Failure(message: String) : Exception(message)
+    open class Failure(message: String) : Exception(message)
+
+    class Offline(message: String) : Failure(message)
 
     fun query(vararg pairs: Pair<String, String>): String =
         pairs.joinToString("&") { (k, v) -> URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8") }
@@ -36,7 +38,7 @@ object Service {
         return try {
             Http.shared.newCall(builder.build()).await().use { it.body?.bytes() ?: ByteArray(0) }
         } catch (e: Exception) {
-            throw Failure(offline)
+            throw Offline(offline)
         }
     }
 

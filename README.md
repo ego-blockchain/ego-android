@@ -22,8 +22,9 @@ Done:
 - Balance, activity, send (with QR scan) and receive (QR)
 - Testnet and mainnet, gateway discovery with signed announcements and pinned certificates
 - Settings: address, recovery phrase, network, log out
+- Games: Node Link (daily boards, stars, top list, pot) and Block Hop (climb, top lists); wins pay EGOC through the game server or, once the chain runs the game, through on-chain game claims checked by the block makers
 
-Next, ported from the iPhone app: Storage, Explorer, Chat, Games, Market, Governance and Staking, Buy, Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
+Next, ported from the iPhone app: Chat, Storage, Explorer, Market, Governance and Staking, Buy, Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
 
 ## Build
 

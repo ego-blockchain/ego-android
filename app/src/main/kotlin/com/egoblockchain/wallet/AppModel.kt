@@ -17,6 +17,7 @@ import com.egoblockchain.egokit.GatewayDirectory
 import com.egoblockchain.egokit.GatewayError
 import com.egoblockchain.egokit.HistoryItem
 import com.egoblockchain.egokit.Mnemonic
+import com.egoblockchain.egokit.NodeLinkPending
 import com.egoblockchain.egokit.RecoveryInput
 import com.egoblockchain.egokit.Transactions
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var refreshJob: Job? = null
     private var leftAt: Long? = null
     private var steppedOutAt = 0L
+    val nodeLinkPending = NodeLinkPending(File(app.filesDir, "nodelink-pending.json"))
+    internal val walletKey: EgoKey? get() = key
 
     init {
         val chain = EgoChain.of(prefs.getString("ego.network", null)) ?: EgoNetwork.defaultChain()
@@ -272,7 +275,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         _state.value = State(phase = Phase.ONBOARDING, network = EgoNetwork.current)
     }
 
-    private suspend fun <T> perform(work: suspend (GatewayClient) -> T): T {
+    internal suspend fun <T> perform(work: suspend (GatewayClient) -> T): T {
         val client = directory.client()
         _state.update { it.copy(gatewayHost = hostOf(client.gateway.endpoint)) }
         return try {

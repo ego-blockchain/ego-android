@@ -45,24 +45,27 @@ private enum class Tab(val title: String, val icon: ImageVector) {
 @Composable
 fun MainTabs(model: AppModel, state: AppModel.State) {
     var tab by rememberSaveable { mutableStateOf(Tab.WALLET) }
+    var tabsShown by rememberSaveable { mutableStateOf(true) }
     Scaffold(
         containerColor = Brand.ink,
         bottomBar = {
-            NavigationBar(containerColor = Brand.card, tonalElevation = 0.dp) {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = { Icon(t.icon, null) },
-                        label = { Text(t.title, fontSize = 10.sp, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Brand.ink,
-                            selectedTextColor = Brand.lime,
-                            indicatorColor = Brand.lime,
-                            unselectedIconColor = Brand.muted,
-                            unselectedTextColor = Brand.muted,
-                        ),
-                    )
+            if (tab != Tab.GAME || tabsShown) {
+                NavigationBar(containerColor = Brand.card, tonalElevation = 0.dp) {
+                    Tab.entries.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, null) },
+                            label = { Text(t.title, fontSize = 10.sp, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Brand.ink,
+                                selectedTextColor = Brand.lime,
+                                indicatorColor = Brand.lime,
+                                unselectedIconColor = Brand.muted,
+                                unselectedTextColor = Brand.muted,
+                            ),
+                        )
+                    }
                 }
             }
         },
@@ -71,6 +74,7 @@ fun MainTabs(model: AppModel, state: AppModel.State) {
             when (tab) {
                 Tab.WALLET -> WalletScreen(model, state)
                 Tab.SETTINGS -> SettingsScreen(model, state)
+                Tab.GAME -> GamesTab(model, state, tabsShown) { tabsShown = !tabsShown }
                 else -> NotYet(tab)
             }
         }
