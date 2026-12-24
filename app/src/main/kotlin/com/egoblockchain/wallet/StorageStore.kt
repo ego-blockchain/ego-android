@@ -195,7 +195,7 @@ class StorageStore(private val model: AppModel) {
         planChosen = true
     }
 
-    fun setOptimize(on: Boolean) {
+    fun changeOptimize(on: Boolean) {
         optimize = on
         prefs.edit().putBoolean(optimizeKey, on).apply()
         if (on) model.launch { freeUpSpace() }
@@ -385,13 +385,13 @@ class StorageStore(private val model: AppModel) {
 
     suspend fun subscribe(plan: EgoStorage.Plan, billing: EgoStorage.Billing): String {
         val hash = model.payStoragePlan(plan, billing)
-        setAutoRenew(true)
+        changeAutoRenew(true)
         chooseFree()
         refresh()
         return hash
     }
 
-    fun setAutoRenew(on: Boolean) {
+    fun changeAutoRenew(on: Boolean) {
         autoRenew = on
         prefs.edit().putBoolean(autoRenewKey, on).apply()
         if (!on) renewNote = null

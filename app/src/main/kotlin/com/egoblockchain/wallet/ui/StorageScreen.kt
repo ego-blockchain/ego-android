@@ -661,7 +661,7 @@ private fun LibraryPage(model: AppModel, store: StorageStore, onPlans: () -> Uni
             confirmButton = {
                 TextButton(onClick = {
                     confirmStopRenew = false
-                    store.setAutoRenew(false)
+                    store.changeAutoRenew(false)
                 }) { Text("Stop auto-renew", color = Brand.danger, fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { confirmStopRenew = false }) { Text("Cancel", color = Brand.muted) } },
@@ -751,7 +751,7 @@ private fun UsageCard(store: StorageStore, onPlans: () -> Unit, onStopRenew: () 
                 if (store.autoRenew) {
                     PillButton("Stop", color = Brand.danger.copy(alpha = 0.15f), textColor = Brand.danger, onClick = onStopRenew)
                 } else {
-                    PillButton("Turn on") { store.setAutoRenew(true) }
+                    PillButton("Turn on") { store.changeAutoRenew(true) }
                 }
             }
             store.renewNote?.let { Text(it, color = Brand.warning, fontSize = 12.sp) }
@@ -767,7 +767,7 @@ private fun UsageCard(store: StorageStore, onPlans: () -> Unit, onStopRenew: () 
                 )
             }
             Switch(
-                checked = store.optimize, onCheckedChange = { store.setOptimize(it) },
+                checked = store.optimize, onCheckedChange = { store.changeOptimize(it) },
                 colors = SwitchDefaults.colors(checkedThumbColor = Brand.ink, checkedTrackColor = Brand.mint),
             )
         }

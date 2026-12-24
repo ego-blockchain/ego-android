@@ -29,11 +29,13 @@ import com.egoblockchain.egokit.Transactions
 import com.egoblockchain.egokit.creditsMint
 import com.egoblockchain.egokit.credits
 import com.egoblockchain.egokit.egocPriceUsd
+import com.egoblockchain.egokit.isConfirmed
 import com.egoblockchain.egokit.storageFile
 import com.egoblockchain.egokit.storagePlan
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -87,6 +89,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val account by lazy { AccountStore(this) }
     val messenger by lazy { MessengerStore(this, account) }
     val storage by lazy { StorageStore(this) }
+    val explorer by lazy { ExplorerTabs(this) }
 
     fun launch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job = viewModelScope.launch(block = block)
 
@@ -461,5 +464,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val info = perform { it.nonce(k.address) }
         val tx = withContext(Dispatchers.Default) { Transactions.creditsMint(k, amount, priceMicroUsd, info.next, info.feeUegoc, version = info.txVersion) }
         return submit(tx)
+    }
+
+    suspend fun submitContractCall(tx: SignedTransaction, tries: Int = 15, everyMs: Long = 3000): Pair<String, Boolean> {
+        val all = gatewayCandidates()
+        if (all.isEmpty()) throw GatewayError.Unreachable("no gateway is known yet")
+        var acceptedBy: String? = null
+        var firstError: Exception? = null
+        for (client in all.take(3)) {
+            try {
+                client.submit(tx)
+                acceptedBy = client.gateway.endpoint
+                break
+            } catch (e: Exception) {
+                if (firstError == null) firstError = e
+                if (e is GatewayError.Rpc && e.code != NOT_HERE) break
+            }
+        }
+        if (acceptedBy == null) throw firstError ?: GatewayError.Unreachable("no gateway answered")
+        val others = all.filter { it.gateway.endpoint != acceptedBy }.take(2)
+        if (others.isNotEmpty()) {
+            for (attempt in 0 until tries) {
+                for (client in others) {
+                    if (runCatching { client.isConfirmed(tx.hash) }.getOrDefault(false)) {
+                        refresh()
+                        return tx.hash to true
+                    }
+                }
+                if (attempt < tries - 1) delay(everyMs)
+            }
+        }
+        refresh()
+        return tx.hash to false
     }
 }
