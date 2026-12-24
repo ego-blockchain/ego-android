@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.egoblockchain.egokit.CachedGateway
+import com.egoblockchain.egokit.EGUSD
 import com.egoblockchain.egokit.EgoAddress
 import com.egoblockchain.egokit.EgoChain
 import com.egoblockchain.egokit.EgoKey
@@ -21,7 +22,16 @@ import com.egoblockchain.egokit.HistoryItem
 import com.egoblockchain.egokit.Mnemonic
 import com.egoblockchain.egokit.NodeLinkPending
 import com.egoblockchain.egokit.RecoveryInput
+import com.egoblockchain.egokit.SignedTransaction
+import com.egoblockchain.egokit.StorageRecord
+import com.egoblockchain.egokit.EgoStorage
 import com.egoblockchain.egokit.Transactions
+import com.egoblockchain.egokit.creditsMint
+import com.egoblockchain.egokit.credits
+import com.egoblockchain.egokit.egocPriceUsd
+import com.egoblockchain.egokit.storageFile
+import com.egoblockchain.egokit.storagePlan
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +57,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val lockProblem: String? = null,
         val seedMissing: Boolean = false,
         val unlocking: Boolean = false,
+        val credits: Long? = null,
     )
 
     sealed class SendOutcome {
@@ -75,6 +86,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     internal val walletKey: EgoKey? get() = key
     val account by lazy { AccountStore(this) }
     val messenger by lazy { MessengerStore(this, account) }
+    val storage by lazy { StorageStore(this) }
 
     fun launch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job = viewModelScope.launch(block = block)
 
@@ -334,6 +346,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val NOT_HERE = -32601
         const val NOT_HERE_TRIES = 4
+        const val HISTORY_MAX = 500
+
+        fun isUnreachable(e: Throwable): Boolean = when (e) {
+            is GatewayError.Unreachable -> true
+            is GatewayError.Http -> e.code == 0 || e.code >= 500
+            is java.io.IOException -> true
+            else -> false
+        }
 
         fun tooOld(code: Int, message: String) = code == -32602 && message.contains("network understands")
     }
@@ -351,6 +371,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(balance = balance.uegoc, height = balance.height, error = null) }
                 val history = runCatching { perform { it.history(address, 50) } }.getOrNull()
                 if (history != null) _state.update { it.copy(history = history.distinctBy { h -> h.hash }.sortedByDescending { h -> h.timestamp }) }
+                val credits = runCatching { perform { it.credits(address) }.credits }.getOrNull()
+                if (credits != null) _state.update { it.copy(credits = credits) }
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.message ?: "Couldn't reach the Ego network.") }
             } finally {
@@ -384,5 +406,60 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             SendOutcome.Failed(e.message ?: "The payment wasn't sent.")
         }
+    }
+
+    val spendableCredits: Long? get() = _state.value.credits
+
+    fun message(e: Throwable): String {
+        if (e is GatewayError.Rpc && e.code == NOT_HERE) {
+            return "The Ego Desktop that connects this phone to the network is too old for this. Update Ego Desktop to the latest version, then try again."
+        }
+        return (e.message ?: "Something went wrong.").replace("rejected: ", "")
+    }
+
+    suspend fun submit(tx: SignedTransaction, refreshAfter: Boolean = true): String {
+        var hash = tx.hash
+        val current = runCatching { directory.client() }.getOrNull()
+        val backupClient = gatewayCandidates().firstOrNull { it.gateway.endpoint != current?.gateway?.endpoint }
+        val backup = viewModelScope.async { backupClient != null && runCatching { backupClient.submit(tx) }.isSuccess }
+        try {
+            hash = perform { it.submit(tx) }.txHash
+        } catch (e: Exception) {
+            val viaBackup = backup.await()
+            val landed = viaBackup || runCatching { perform { it.transaction(tx.hash) }?.hash == tx.hash }.getOrDefault(false)
+            if (!landed) throw e
+        }
+        if (refreshAfter) refresh()
+        return hash
+    }
+
+    private fun locked() = IllegalStateException("Unlock your wallet first.")
+
+    suspend fun payStoragePlan(plan: EgoStorage.Plan, billing: EgoStorage.Billing): String {
+        val k = key ?: throw locked()
+        val info = perform { it.nonce(k.address) }
+        val tx = withContext(Dispatchers.Default) { Transactions.storagePlan(k, plan, billing, info.next, info.feeUegoc, version = info.txVersion) }
+        return submit(tx)
+    }
+
+    suspend fun recordStoredFile(record: StorageRecord.Record, delete: Boolean = false): String {
+        val k = key ?: throw locked()
+        val info = perform { it.nonce(k.address) }
+        val tx = withContext(Dispatchers.Default) { Transactions.storageFile(k, record, delete, info.next, info.feeUegoc, version = info.txVersion) }
+        return submit(tx, refreshAfter = false)
+    }
+
+    suspend fun longHistory(): List<HistoryItem> {
+        val address = key?.address ?: throw locked()
+        return perform { it.history(address, HISTORY_MAX) }
+    }
+
+    suspend fun egocPriceMicroUsd(): Long = EGUSD.priceMicroUsd(perform { it.egocPriceUsd() })
+
+    suspend fun convertToEGUSD(amount: Long, priceMicroUsd: Long): String {
+        val k = key ?: throw locked()
+        val info = perform { it.nonce(k.address) }
+        val tx = withContext(Dispatchers.Default) { Transactions.creditsMint(k, amount, priceMicroUsd, info.next, info.feeUegoc, version = info.txVersion) }
+        return submit(tx)
     }
 }

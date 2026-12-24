@@ -98,6 +98,7 @@ fun MainTabs(model: AppModel, state: AppModel.State) {
                 Tab.SETTINGS -> SettingsScreen(model, state)
                 Tab.GAME -> GamesTab(model, state, tabsShown) { tabsShown = !tabsShown }
                 Tab.CHAT -> ChatTab(model, state) { chatDeep = it }
+                Tab.STORAGE -> StorageTab(model, state)
                 else -> NotYet(tab)
             }
         }

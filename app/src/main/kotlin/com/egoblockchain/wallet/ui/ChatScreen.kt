@@ -30,6 +30,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -119,11 +123,32 @@ fun ChatTab(model: AppModel, state: AppModel.State, onDeep: (Boolean) -> Unit) {
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(page) { onDeep(page != null) }
     BackHandler(enabled = page != null) { page = null }
-    when (val p = page) {
-        null -> ChatList(model, state) { page = it }
-        AI_PAGE -> EgoAIScreen(model) { page = null }
-        else -> ConversationScreen(model, state, p) { page = null }
+    androidx.compose.runtime.CompositionLocalProvider(LocalChatModel provides model) {
+        when (val p = page) {
+            null -> ChatList(model, state) { page = it }
+            AI_PAGE -> EgoAIScreen(model) { page = null }
+            else -> ConversationScreen(model, state, p) { page = null }
+        }
     }
+}
+
+val LocalChatModel = androidx.compose.runtime.staticCompositionLocalOf<AppModel?> { null }
+
+private suspend fun readAttachment(context: android.content.Context, uri: Uri): Triple<String, ByteArray, Bitmap?>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val data = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return@withContext null
+    val mime = context.contentResolver.getType(uri) ?: ""
+    val isGif = mime == "image/gif"
+    val isVideo = mime.startsWith("video")
+    val ext = if (isGif) "gif" else android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: if (isVideo) "mp4" else "jpg"
+    val stamp = java.text.SimpleDateFormat("HH.mm.ss", java.util.Locale.US).format(java.util.Date())
+    val name = "${if (isGif) "GIF" else if (isVideo) "Video" else "Photo"} $stamp.$ext"
+    val kind = if (isVideo) com.egoblockchain.egokit.LibraryFile.Kind.VIDEO else com.egoblockchain.egokit.LibraryFile.Kind.PHOTO
+    val preview = if (data.size <= com.egoblockchain.wallet.StorageStore.MAX_SHARE_BYTES) {
+        com.egoblockchain.wallet.Thumbnail.make(kind, data, context.cacheDir)?.let { com.egoblockchain.wallet.Thumbnail.bitmap(it) }
+    } else {
+        null
+    }
+    Triple(name, data, preview)
 }
 
 private fun loadBitmap(context: android.content.Context, uri: Uri): Bitmap? = runCatching {
@@ -508,6 +533,8 @@ private fun ConversationScreen(model: AppModel, state: AppModel.State, address: 
     var draft by rememberSaveable { mutableStateOf("") }
     var replying by remember { mutableStateOf<ThreadMessage?>(null) }
     var editing by remember { mutableStateOf<ThreadMessage?>(null) }
+    var attachment by remember(address) { mutableStateOf<Triple<String, ByteArray, Bitmap?>?>(null) }
+    var uploading by remember(address) { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
@@ -518,6 +545,19 @@ private fun ConversationScreen(model: AppModel, state: AppModel.State, address: 
         if (uri != null) scope.launch {
             val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadBitmap(context, uri) }
             if (bitmap != null) store.setPicture(bitmap, address) else store.problem = "That picture couldn't be used."
+        }
+    }
+    val pickAttachment = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val picked = readAttachment(context, uri)
+            when {
+                picked == null -> store.problem = "That photo or video couldn't be read."
+                picked.second.size > com.egoblockchain.wallet.StorageStore.MAX_SHARE_BYTES -> store.problem = com.egoblockchain.wallet.StorageStore.TOO_BIG
+                else -> {
+                    store.problem = null
+                    attachment = picked
+                }
+            }
         }
     }
     LaunchedEffect(address) {
@@ -663,6 +703,13 @@ private fun ConversationScreen(model: AppModel, state: AppModel.State, address: 
                 replying = replying,
                 editing = editing,
                 hasContact = contact != null,
+                attachment = attachment?.let { it.first to it.third },
+                uploading = uploading,
+                onAttach = {
+                    model.stepOut()
+                    pickAttachment.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                },
+                onRemoveAttachment = { attachment = null },
                 onCancelReply = { replying = null },
                 onCancelEdit = {
                     editing = null
@@ -682,12 +729,31 @@ private fun ConversationScreen(model: AppModel, state: AppModel.State, address: 
                         }
                         return@Composer
                     }
-                    if (text.isEmpty()) return@Composer
+                    val a = attachment
+                    if (a == null && text.isEmpty()) return@Composer
                     val quoted = replying
                     val body = if (quoted != null) Messenger.Body.Reply(text, quoted.id) else Messenger.Body.Text(text)
-                    draft = ""
-                    replying = null
                     scope.launch {
+                        if (a != null) {
+                            uploading = true
+                            try {
+                                model.storage.attach()
+                                val link = model.storage.uploadForSharing(a.first, a.second)
+                                if (!store.send(Messenger.Body.File(link.text), c)) {
+                                    uploading = false
+                                    return@launch
+                                }
+                                attachment = null
+                            } catch (e: Exception) {
+                                store.problem = model.message(e)
+                                uploading = false
+                                return@launch
+                            }
+                            uploading = false
+                        }
+                        if (text.isEmpty()) return@launch
+                        draft = ""
+                        replying = null
                         if (!store.send(body, c) && draft.isEmpty()) {
                             draft = text
                             replying = quoted
@@ -794,6 +860,10 @@ private fun Composer(
     replying: ThreadMessage?,
     editing: ThreadMessage?,
     hasContact: Boolean,
+    attachment: Pair<String, Bitmap?>?,
+    uploading: Boolean,
+    onAttach: () -> Unit,
+    onRemoveAttachment: () -> Unit,
     onCancelReply: () -> Unit,
     onCancelEdit: () -> Unit,
     onSend: () -> Unit,
@@ -806,13 +876,46 @@ private fun Composer(
         store.problem?.let { ProblemBanner(it) }
         replying?.let { Chip(Icons.AutoMirrored.Filled.Reply, "Replying", it.preview, onCancelReply) }
         editing?.let { Chip(Icons.Filled.Edit, "Editing your message", it.preview, onCancelEdit) }
-        val busy = editing != null && store.sending
-        val ready = hasContact && !busy && draft.isNotBlank()
+        attachment?.let { (name, preview) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ChatColors.sky.copy(alpha = 0.1f)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(Brand.raised), contentAlignment = Alignment.Center) {
+                    if (preview != null) {
+                        androidx.compose.foundation.Image(preview.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Icon(Icons.Filled.Photo, null, tint = ChatColors.sky)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(if (uploading) "Encrypting and sending…" else "Ready to send", color = ChatColors.sky, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                    Text(name, color = Brand.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (uploading) {
+                    CircularProgressIndicator(color = ChatColors.sky, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                } else {
+                    IconButton(onClick = onRemoveAttachment) { Icon(Icons.Filled.Close, "Remove", tint = Brand.muted) }
+                }
+            }
+        }
+        val busy = (editing != null && store.sending) || uploading
+        val ready = hasContact && !busy && (draft.isNotBlank() || (attachment != null && editing == null))
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brand.card)
                 .border(1.dp, ChatColors.violet.copy(alpha = 0.5f), RoundedCornerShape(24.dp)),
             verticalAlignment = Alignment.Bottom,
         ) {
+            if (editing == null) {
+                Box(
+                    Modifier.padding(6.dp).size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
+                        .clickable(enabled = hasContact && !uploading, onClick = onAttach),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Add, "Attach a photo or video", tint = ChatColors.sky, modifier = Modifier.size(22.dp))
+                }
+            }
             TextField(
                 value = draft,
                 onValueChange = onDraft,
@@ -1040,15 +1143,67 @@ private fun Bubble(text: String, mine: Boolean, last: Boolean) {
 
 @Composable
 fun ChatMedia(link: EgoShareLink) {
-    Row(
-        Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(16.dp)).background(Brand.raised).border(1.dp, Brand.line, RoundedCornerShape(16.dp)).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val model = LocalChatModel.current
+    val context = LocalContext.current
+    val kind = com.egoblockchain.egokit.LibraryFile.Kind.of(link.name)
+    var file by remember(link.cid) { mutableStateOf<java.io.File?>(null) }
+    var image by remember(link.cid) { mutableStateOf<Bitmap?>(null) }
+    var failed by remember(link.cid) { mutableStateOf(false) }
+    var attempt by remember(link.cid) { mutableStateOf(0) }
+    LaunchedEffect(link.cid, attempt) {
+        val storage = model?.storage ?: return@LaunchedEffect
+        try {
+            storage.attach()
+            val f = storage.openShared(link)
+            file = f
+            image = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                when (kind) {
+                    com.egoblockchain.egokit.LibraryFile.Kind.PHOTO -> runCatching { com.egoblockchain.wallet.Thumbnail.photo(f.readBytes(), 720) }.getOrNull()
+                    com.egoblockchain.egokit.LibraryFile.Kind.VIDEO -> com.egoblockchain.wallet.Thumbnail.videoFrame(f, 720)
+                    com.egoblockchain.egokit.LibraryFile.Kind.DOCUMENT -> null
+                }
+            }
+        } catch (e: Exception) {
+            failed = true
+        }
+    }
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier.widthIn(max = 240.dp).heightIn(max = 300.dp).clip(shape).border(1.dp, Color.White.copy(alpha = 0.1f), shape).clickable {
+            val f = file
+            if (f != null && model != null) {
+                openFileExternally(context, model, f, link.name)
+            } else if (failed) {
+                failed = false
+                attempt++
+            }
+        },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Filled.Photo, null, tint = ChatColors.sky, modifier = Modifier.size(28.dp))
-        Column {
-            Text(link.name.ifEmpty { "File" }, color = Brand.text, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Encrypted file", color = Brand.muted, fontSize = 11.sp)
+        val img = image
+        if (img != null) {
+            androidx.compose.foundation.Image(img.asImageBitmap(), link.name, contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        } else {
+            Box(Modifier.size(width = 220.dp, height = if (kind == com.egoblockchain.egokit.LibraryFile.Kind.DOCUMENT) 70.dp else 160.dp).background(Brand.raised.copy(alpha = 0.8f)), contentAlignment = Alignment.Center) {
+                when {
+                    failed -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Refresh, null, tint = Brand.muted)
+                        Text("Couldn't load · tap to retry", color = Brand.muted, fontSize = 11.sp)
+                    }
+                    kind == com.egoblockchain.egokit.LibraryFile.Kind.DOCUMENT || file != null -> Row(
+                        Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(kindIcon(kind), null, tint = Brand.muted, modifier = Modifier.size(18.dp))
+                        Text(link.name.ifEmpty { "File" }, color = Brand.muted, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    else -> CircularProgressIndicator(color = ChatColors.sky, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+        if (kind == com.egoblockchain.egokit.LibraryFile.Kind.VIDEO && img != null) {
+            Box(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(16.dp)) {
+                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(26.dp))
+            }
         }
     }
 }
