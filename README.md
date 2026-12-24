@@ -27,8 +27,9 @@ Done:
 - Storage: plans paid in EGUSD with auto-renew, files encrypted on the phone in 256 KB AES-GCM blocks, upload and download through the gateways, optimize phone storage, Ego links, on-chain storage records, files on your Ego Desktop, convert EGOC to EGUSD, and photos and videos in chat
 - Explorer: .eo sites checked on the phone (owner signature and every file fingerprint), the web over HTTPS, tabs, downloads, and window.ego for .eo apps (address sharing and contract calls, each approved on the phone)
 - P2P Trade (in Settings): the offer book for every coin with prices, limits and trader records, posting and closing EGOC offers
+- Staking, Governance and theft holds (in Settings): stake and unstake, stake and knowledge votes with hidden answers revealed by the phone, new proposals with knowledge tests, spam reports, hold votes, appeals and return votes
 
-Next, ported from the iPhone app: Governance and Staking, Buy, Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
+Next, ported from the iPhone app: Buy, Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
 
 ## Build
 

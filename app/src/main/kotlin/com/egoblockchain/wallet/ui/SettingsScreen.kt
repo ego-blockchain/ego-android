@@ -55,11 +55,16 @@ fun SettingsScreen(model: AppModel, state: AppModel.State) {
     var copied by remember { mutableStateOf(false) }
     var confirmReveal by remember { mutableStateOf(false) }
     var confirmLogOut by remember { mutableStateOf(false) }
-    var sub by rememberSaveable { mutableStateOf<String?>(null) }
+    var path by rememberSaveable { mutableStateOf("") }
     DisposableEffect(Unit) { onDispose { phrase = null } }
-    if (sub == "market") {
-        MarketScreen(model, state) { sub = null }
-        return
+    val pages = path.split('/').filter { it.isNotEmpty() }
+    fun open(page: String) { path = (pages + page).joinToString("/") }
+    fun back() { path = pages.dropLast(1).joinToString("/") }
+    when (pages.lastOrNull()) {
+        "market" -> { MarketScreen(model, state) { back() }; return }
+        "governance" -> { GovernanceScreen(model, { open(it) }) { back() }; return }
+        "staking" -> { StakingScreen(model, state) { back() }; return }
+        "holds" -> { HoldsScreen(model) { back() }; return }
     }
 
     Column(
@@ -90,7 +95,9 @@ fun SettingsScreen(model: AppModel, state: AppModel.State) {
         AuthenticatorCard(model, state.address)
         EgoCard {
             SectionLabel("More")
-            LinkRow("P2P Trade", Icons.AutoMirrored.Filled.KeyboardArrowRight) { sub = "market" }
+            LinkRow("Staking", Icons.AutoMirrored.Filled.KeyboardArrowRight) { open("staking") }
+            LinkRow("Governance", Icons.AutoMirrored.Filled.KeyboardArrowRight) { open("governance") }
+            LinkRow("P2P Trade", Icons.AutoMirrored.Filled.KeyboardArrowRight) { open("market") }
         }
         EgoCard {
             SectionLabel("Network")
