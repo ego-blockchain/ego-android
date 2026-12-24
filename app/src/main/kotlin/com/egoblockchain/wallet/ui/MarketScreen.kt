@@ -105,7 +105,6 @@ private object MarketCache {
 
 private fun marketPrefs(context: Context) = context.getSharedPreferences("ego.market", Context.MODE_PRIVATE)
 
-private fun shortAddress(a: String) = ExplorerSecurity.short(a)
 
 private fun unitPriceText(offer: MarketOffer, egocUsd: Double): String =
     offer.unitPriceMicro(egocUsd)?.let { Fiat.formatUnitPrice(it, offer.fiat) } ?: "—"
