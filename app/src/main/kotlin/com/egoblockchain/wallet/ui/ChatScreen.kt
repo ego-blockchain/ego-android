@@ -122,6 +122,12 @@ private const val AI_PAGE = "ai"
 fun ChatTab(model: AppModel, state: AppModel.State, onDeep: (Boolean) -> Unit) {
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(page) { onDeep(page != null) }
+    LaunchedEffect(model.alertTarget) {
+        (model.alertTarget as? com.egoblockchain.wallet.AlertTarget.Chat)?.let {
+            page = it.peer
+            model.alertTarget = null
+        }
+    }
     BackHandler(enabled = page != null) { page = null }
     androidx.compose.runtime.CompositionLocalProvider(LocalChatModel provides model) {
         when (val p = page) {

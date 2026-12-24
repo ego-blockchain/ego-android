@@ -10,6 +10,8 @@ import com.egoblockchain.egokit.AccountRecord
 import com.egoblockchain.egokit.EgoAI
 import com.egoblockchain.egokit.EgoShareLink
 import com.egoblockchain.egokit.Hex
+import com.egoblockchain.egokit.ChatAlerts
+import com.egoblockchain.egokit.PushRelay
 import com.egoblockchain.egokit.Messenger
 import com.egoblockchain.egokit.MessengerPQ
 import com.egoblockchain.egokit.RatchetCache
@@ -174,6 +176,7 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
         const val REQUEST_RETRY = 120L
         const val REQUEST_GIVE_UP = 7 * 86_400L
         const val RECEIPT_WINDOW = 2 * 86_400L
+        const val ALERT_WINDOW = 10 * 60L
         const val MAX_AVATAR_BYTES = 96 * 1024
         const val ALERT_WINDOW = 10 * 60L
 
@@ -285,6 +288,16 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
                 tmp.renameTo(target)
             }
         }
+        writeAlertNames()
+    }
+
+    private var lastAlertNames: Map<String, String>? = null
+
+    private fun writeAlertNames() {
+        val names = contacts.filter { !isBlocked(it.address) }.associate { it.address to name(it.address) }
+        if (names == lastAlertNames) return
+        lastAlertNames = names
+        AlertStore.saveNames(model.networkFolder, names)
     }
 
     val contacts: List<AccountRecord.Contact>
@@ -540,6 +553,8 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
         val seed = key.seed
         val fresh = fetched.sortedBy { it.at }.filter { !seenSet.contains(it.id) }.distinctBy { it.id }
         fresh.forEach { remember(it.id) }
+        val alertedAlready = model.alerts.seen()
+        model.alerts.markSeen(fresh.map { "mail/${it.id}" })
         val inners = withContext(Dispatchers.Default) {
             fresh.mapNotNull { kept -> Messenger.open(kept.sealed, seed)?.let { it to kept.id } }
         }
@@ -552,7 +567,17 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
                     val bundle = inner.bundle?.let { Messenger.Bundle.parse(it) }
                     if (bundle != null && (bundle.from == me || bundle.to == me) && !isBlocked(bundle.from)) chats.add(Chat(bundle, inner.seq ?: 0, sealedId))
                 }
-                "contact_request" -> if (!isBlocked(inner.fromAddr ?: "")) contactsChanged = handleRequest(inner, me) || contactsChanged
+                "contact_request" -> if (!isBlocked(inner.fromAddr ?: "")) {
+                    val before = requests.size
+                    contactsChanged = handleRequest(inner, me) || contactsChanged
+                    val from = inner.fromAddr
+                    if (requests.size > before && from != null && !alertedAlready.contains("mail/$sealedId")) {
+                        Notify.post(
+                            model.getApplication<android.app.Application>(), "request/$from", "New contact request",
+                            "${inner.fromName?.takeIf { it.isNotBlank() } ?: AlertStore.shortAddress(from)} wants to connect with you.", AlertTarget.Chats,
+                        )
+                    }
+                }
                 "contact_response" -> contactsChanged = handleResponse(inner, me) || contactsChanged
                 "pq_key", "pq_rekey", "pq_rekey_ack" -> {
                     val from = inner.from
@@ -582,6 +607,7 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
 
         val book = contacts.associateBy { it.address }.toMutableMap()
         val arrived = mutableMapOf<String, MutableList<String>>()
+        val alerting = mutableMapOf<String, MutableList<ThreadMessage>>()
         val now = now()
         for (chat in chats.sortedBy { it.bundle.ts }) {
             val bundle = chat.bundle
@@ -599,7 +625,15 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
             if (plain == null) continue
             if (apply(bundle, plain, me) && bundle.from != me) {
                 if (now - bundle.ts < RECEIPT_WINDOW) arrived.getOrPut(peer) { mutableListOf() }.add(bundle.id)
+                if (now - bundle.ts < ALERT_WINDOW && !alertedAlready.contains("mail/${chat.sealedId}") && !(AppModel.inFront && viewing == peer)) {
+                    threads[peer]?.lastOrNull { it.id == bundle.id }?.let { alerting.getOrPut(peer) { mutableListOf() }.add(it) }
+                }
             }
+        }
+        for ((peer, messages) in alerting) {
+            val newest = messages.lastOrNull() ?: continue
+            val body = if (messages.size == 1) newest.preview else "${messages.size} new messages. Latest: ${newest.preview}"
+            Notify.post(model.getApplication<android.app.Application>(), "chat/$peer", name(peer), body, AlertTarget.Chat(peer))
         }
         save()
         if (runSwitch(me, seed)) contactsChanged = true
@@ -960,7 +994,12 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
                 is Messenger.Body.File -> AccountRecord.Sent(message.id, contact.address, body.link, "file_bundle", ts)
                 else -> null
             }
-            if (sent != null) model.launch { account.recordSent(sent) }
+            if (sent != null) {
+                model.launch { account.recordSent(sent) }
+                val preview = ChatAlerts.seal(if (sent.messageType == "text") sent.content else "📎 Photo or file", contact.sharedKeyHex) ?: ""
+                val to = contact.address
+                model.launch { PushRelay.notify(key, to, message.id, preview = preview) }
+            }
             return true
         } catch (e: Exception) {
             early?.let { id -> threads[contact.address]?.let { list -> threads = threads + (contact.address to list.filter { it.id != id }) } }
@@ -1009,6 +1048,8 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
             Messenger.Outgoing.contactRequest(key.address, entry.address, displayedName, Hex.encode(key.publicKey), entry.sharedKeyHex, entry.token, key.seed)
         }
         post(fields, entry.address, entry.ed25519)
+        val to = entry.address
+        model.launch { PushRelay.notify(key, to, "request-${now()}", "request") }
     }
 
     private suspend fun resendRequests() {

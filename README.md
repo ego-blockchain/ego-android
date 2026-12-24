@@ -36,8 +36,7 @@ Done:
 - Other coins: BTC, ETH, BNB, SOL, ADA, XRP, TRX, LTC, DOGE, USDT and USDC at the addresses Ego Desktop derives from the same phrase, balances from public services, receive with QR, send signed on the phone by the Rust core (pre-sale IOUs can pay the treasury from here)
 - Local gateways: Ego Desktop computers on the same Wi-Fi found over DNS-SD (Android NSD) with their pinned certificates, tried first
 - Activity: All, Sent, Received and Rewards (each asked of up to 3 gateways and every local one, kept on the phone), 5, 10 or 50 to a page with older pages loaded on demand, and a detail view that checks the block with a second Ego Desktop
-
-Next, ported from the iPhone app: alerts.
+- Alerts: payments sent and received, new messages and contact requests (read in the background with a separate reader key the wallet signs for, which can only see that mail is waiting), Governance reveals that are due and Storage renewals that need EGUSD, checked every 15 minutes by WorkManager; tapping one opens the right page. Messages you send also ask the push server to alert the other person's iPhone, with a preview only the two of you can open. Push to Android phones needs Firebase Cloud Messaging, which the push server doesn't speak yet
 
 ## Build
 

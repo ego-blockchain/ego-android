@@ -52,6 +52,31 @@ fun MainTabs(model: AppModel, state: AppModel.State) {
     var tab by rememberSaveable { mutableStateOf(Tab.WALLET) }
     var tabsShown by rememberSaveable { mutableStateOf(true) }
     var chatDeep by rememberSaveable { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val askAlerts = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("ego.alerts.ask", android.content.Context.MODE_PRIVATE)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked", false) &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            prefs.edit().putBoolean("asked", true).apply()
+            askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    LaunchedEffect(model.alertTarget) {
+        when (model.alertTarget) {
+            is com.egoblockchain.wallet.AlertTarget.Chat -> tab = Tab.CHAT
+            com.egoblockchain.wallet.AlertTarget.Chats -> {
+                tab = Tab.CHAT
+                model.alertTarget = null
+            }
+            com.egoblockchain.wallet.AlertTarget.Wallet -> {
+                tab = Tab.WALLET
+                model.alertTarget = null
+            }
+            null -> {}
+        }
+    }
     LaunchedEffect(state.address, tab) {
         if (tab == Tab.CHAT) return@LaunchedEffect
         while (true) {

@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.egoblockchain.egokit.CachedGateway
@@ -104,6 +106,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var flushLoop: Job? = null
     private val justSent = mutableListOf<HistoryItem>()
     private var refreshJob: Job? = null
+    val alerts by lazy { AlertStore(getApplication<Application>()) }
+    var alertTarget by androidx.compose.runtime.mutableStateOf<AlertTarget?>(null)
     private lateinit var kindHistoryFile: File
     private var savedByKind: Map<String, List<HistoryItem>>? = null
     private var leftAt: Long? = null
@@ -133,6 +137,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         useNetwork(chain)
         watchNetwork(app)
         nearby.start()
+        Notify.channels(app)
+        AlertWorker.schedule(app)
         _state.update {
             if (vault.exists) it.copy(phase = Phase.LOCKED, address = storedAddress()) else it.copy(phase = Phase.ONBOARDING)
         }
@@ -177,6 +183,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun open(k: EgoKey) {
         key = k
+        viewModelScope.launch(Dispatchers.IO) { runCatching { alerts.renewGrant(k) } }
         _state.update { it.copy(phase = Phase.READY, address = k.address, error = null, lockProblem = null, seedMissing = false, queued = outbox.items(k.address)) }
         refresh()
         if (_state.value.queued.any { it.waiting }) keepFlushing()
@@ -344,6 +351,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         external.forget()
         runCatching { kindHistoryFile.delete() }
         savedByKind = null
+        alerts.forget()
+        alertTarget = null
         prefs.edit().remove("ego.wallet.address").remove("ego.wallet.address.mainnet").apply()
         key = null
         _state.value = State(phase = Phase.ONBOARDING, network = EgoNetwork.current)
@@ -446,6 +455,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         const val NOT_HERE_TRIES = 4
         const val HISTORY_MAX = 500
         const val HISTORY_STEP = 50
+        @Volatile
+        var inFront = false
         const val HISTORY_SOURCES = 3
         const val HISTORY_KEEP = 2_000
 
@@ -474,6 +485,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 reached = true
                 val history = runCatching { perform { it.history(address, _state.value.historyLimit) } }.getOrNull()
                 if (history != null) {
+                    if (address == key?.address) AlertCheck.notePayments(getApplication<Application>(), alerts, history, address, AlertStore.names(networkFolder))
                     confirmJustSent(history)
                     _state.update { it.copy(history = withJustSent(history.distinctBy { h -> h.hash })) }
                 }

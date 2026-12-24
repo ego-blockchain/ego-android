@@ -1,5 +1,6 @@
 package com.egoblockchain.wallet
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
@@ -27,6 +28,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        if (savedInstanceState == null) Notify.target(intent)?.let { model.alertTarget = it }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -46,8 +48,15 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Notify.target(intent)?.let { model.alertTarget = it }
+    }
+
     override fun onStart() {
         super.onStart()
+        AppModel.inFront = true
         model.cameBack()
     }
 
@@ -58,6 +67,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
+        AppModel.inFront = false
         if (!isChangingConfigurations) model.wentToBackground()
     }
 }
