@@ -7,11 +7,13 @@ import android.net.Network
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.egoblockchain.egokit.CachedGateway
 import com.egoblockchain.egokit.EgoAddress
 import com.egoblockchain.egokit.EgoChain
 import com.egoblockchain.egokit.EgoKey
 import com.egoblockchain.egokit.EgoNetwork
 import com.egoblockchain.egokit.FileGatewayStore
+import com.egoblockchain.egokit.Gateway
 import com.egoblockchain.egokit.GatewayClient
 import com.egoblockchain.egokit.GatewayDirectory
 import com.egoblockchain.egokit.GatewayError
@@ -71,6 +73,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var steppedOutAt = 0L
     val nodeLinkPending = NodeLinkPending(File(app.filesDir, "nodelink-pending.json"))
     internal val walletKey: EgoKey? get() = key
+    val account by lazy { AccountStore(this) }
+    val messenger by lazy { MessengerStore(this, account) }
+
+    fun launch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job = viewModelScope.launch(block = block)
 
     init {
         val chain = EgoChain.of(prefs.getString("ego.network", null)) ?: EgoNetwork.defaultChain()
@@ -270,6 +276,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         refreshJob?.cancel()
         vault.delete()
         authenticator.forget()
+        account.forget()
+        messenger.forget()
         prefs.edit().remove("ego.wallet.address").remove("ego.wallet.address.mainnet").apply()
         key = null
         _state.value = State(phase = Phase.ONBOARDING, network = EgoNetwork.current)
@@ -281,6 +289,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return try {
             work(client)
         } catch (e: GatewayError.Rpc) {
+            if (e.code == NOT_HERE || tooOld(e.code, e.message ?: "")) {
+                for (other in gatewayCandidates()) {
+                    if (other.gateway.endpoint == client.gateway.endpoint) continue
+                    val answer = runCatching { work(other) }
+                    if (answer.isSuccess) return answer.getOrThrow()
+                }
+            }
             throw e
         } catch (e: Exception) {
             directory.reportFailure()
@@ -288,6 +303,39 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(gatewayHost = hostOf(next.gateway.endpoint)) }
             work(next)
         }
+    }
+
+    internal val networkFolder: File
+        get() {
+            val base = getApplication<Application>().filesDir
+            return if (EgoNetwork.current == EgoChain.MAINNET) File(base, "Mainnet").also { it.mkdirs() } else base
+        }
+
+    internal suspend fun knownGateways(): List<CachedGateway> = directory.known()
+
+    internal suspend fun gatewayCandidates(): List<GatewayClient> {
+        val out = mutableListOf<GatewayClient>()
+        runCatching { directory.client() }.getOrNull()?.let { out.add(it) }
+        val nearby = directory.nearby()
+        val homeCerts = nearby.mapNotNull { it.certSha256 }.toSet()
+        fun add(g: Gateway, timeout: Long? = null) {
+            if (out.any { it.gateway.endpoint == g.endpoint || (it.gateway.certSha256 != null && it.gateway.certSha256 == g.certSha256) }) return
+            out.add(if (timeout != null) GatewayClient(g, timeout) else GatewayClient(g))
+        }
+        for (g in nearby) add(g)
+        for (other in directory.known().take(NOT_HERE_TRIES)) {
+            val g = other.announcement.gateway
+            if (homeCerts.contains(g.certSha256 ?: "")) continue
+            add(g, 8)
+        }
+        return out
+    }
+
+    companion object {
+        const val NOT_HERE = -32601
+        const val NOT_HERE_TRIES = 4
+
+        fun tooOld(code: Int, message: String) = code == -32602 && message.contains("network understands")
     }
 
     private fun hostOf(endpoint: String) = endpoint.removePrefix("https://").substringBefore("/")
