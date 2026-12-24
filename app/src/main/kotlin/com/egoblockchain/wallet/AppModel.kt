@@ -93,6 +93,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val storage by lazy { StorageStore(this) }
     val explorer by lazy { ExplorerTabs(this) }
     val buyBook by lazy { com.egoblockchain.egokit.BuyBook(File(getApplication<Application>().filesDir, "buys.json")) }
+    val presaleFolder: File get() = File(getApplication<Application>().filesDir, "Pre-sale IOUs")
+    val presaleAddresses: Pair<String, String>? get() = key?.let { com.egoblockchain.egokit.Presale.mainnetAddress(it.publicKey) to it.address(EgoChain.TESTNET) }
 
     fun launch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job = viewModelScope.launch(block = block)
 

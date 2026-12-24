@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.egoblockchain.egokit.Amount
+import com.egoblockchain.egokit.EgoChain
 import com.egoblockchain.egokit.EgoNetwork
 import com.egoblockchain.egokit.HistoryItem
 import com.egoblockchain.egokit.Transactions
@@ -98,6 +99,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     when (page) {
         "buy" -> { BuyScreen(model, state) { page = null }; return }
+        "presale" -> { PresaleScreen(model) { page = null }; return }
     }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -107,7 +109,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         item { PageTitle("Wallet", trailing = { RefreshButton(state.refreshing) { model.refresh() } }) }
         item { BalanceCard(state, onSend = { sheet = "send" }, onReceive = { sheet = "receive" }) }
         state.error?.let { item { ProblemBanner(it) } }
-        item { BuyCard { page = "buy" } }
+        item { if (EgoNetwork.current == EgoChain.MAINNET) BuyCard { page = "buy" } else PresaleCard { page = "presale" } }
         item { SectionLabel("Activity") }
         if (state.history.isEmpty()) {
             item {

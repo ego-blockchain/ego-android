@@ -102,6 +102,7 @@ fun EgoField(
     singleLine: Boolean = true,
     minLines: Int = 1,
     number: Boolean = false,
+    password: Boolean = false,
     mono: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -115,10 +116,10 @@ fun EgoField(
         trailingIcon = trailing,
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = if (mono) Mono else null, color = Brand.text),
         keyboardOptions = KeyboardOptions(
-            keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Ascii,
+            keyboardType = if (password) KeyboardType.Password else if (number) KeyboardType.Decimal else KeyboardType.Ascii,
             autoCorrectEnabled = false,
         ),
-        visualTransformation = VisualTransformation.None,
+        visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else VisualTransformation.None,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Brand.lime,

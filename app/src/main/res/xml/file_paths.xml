@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="opened" path="Opened/" />
     <cache-path name="shared" path="SharedFiles/" />
+    <files-path name="presale" path="Pre-sale IOUs/" />
 </paths>
