@@ -75,6 +75,7 @@ fun MainTabs(model: AppModel, state: AppModel.State) {
             }
         }
     }
+    CodeGateDialog(model.codeGate, model.authenticator)
 }
 
 @Composable

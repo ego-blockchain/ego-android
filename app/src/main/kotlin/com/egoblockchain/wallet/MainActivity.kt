@@ -1,7 +1,7 @@
 package com.egoblockchain.wallet
 
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,17 +13,20 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.egoblockchain.wallet.ui.Brand
 import com.egoblockchain.wallet.ui.EgoTheme
+import com.egoblockchain.wallet.ui.LockScreen
 import com.egoblockchain.wallet.ui.MainTabs
 import com.egoblockchain.wallet.ui.Onboarding
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val model: AppModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -35,6 +38,7 @@ class MainActivity : ComponentActivity() {
                     when (state.phase) {
                         AppModel.Phase.LOADING -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Brand.lime)
                         AppModel.Phase.ONBOARDING -> Onboarding(model)
+                        AppModel.Phase.LOCKED -> LockScreen(model, state)
                         AppModel.Phase.READY -> MainTabs(model, state)
                     }
                 }
@@ -42,8 +46,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        model.cameBack()
+    }
+
     override fun onResume() {
         super.onResume()
         model.refresh()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) model.wentToBackground()
     }
 }

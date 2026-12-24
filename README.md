@@ -16,12 +16,14 @@ The quantum-safe parts (Dilithium signatures, mainnet hybrid addresses and more)
 Done:
 
 - Create a wallet (24 words, check 3 of them) or restore from 24 words or the raw seed
-- Seed kept encrypted with a key from Android Keystore, never backed up
+- Seed kept encrypted with an Android Keystore key that only opens after fingerprint, face or the phone's PIN; never backed up
+- App lock: locks when you leave the app, unlock with fingerprint or PIN
+- Authenticator app (6-digit codes) for payments and for showing the 24 words
 - Balance, activity, send (with QR scan) and receive (QR)
 - Testnet and mainnet, gateway discovery with signed announcements and pinned certificates
 - Settings: address, recovery phrase, network, log out
 
-Next, ported from the iPhone app: Storage, Explorer, Chat, Games, Market, Governance and Staking, Buy, Earnings, EGUSD, shielded coins, other coins, authenticator and app lock, local gateways on Wi-Fi.
+Next, ported from the iPhone app: Storage, Explorer, Chat, Games, Market, Governance and Staking, Buy, Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
 
 ## Build
 

@@ -112,8 +112,9 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
                 )
             }
         }
-        items(state.history, key = { it.hash }) { ActivityRow(it, state.address) }
+        items(state.history, key = { it.hash }) { ActivityRow(it, state.address) { model.stepOut() } }
     }
+    AuthReminderDialog(model) { sheet = "auth" }
     if (sheet != null) {
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
@@ -122,6 +123,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         ) {
             when (sheet) {
                 "send" -> SendSheet(model, state) { sheet = null }
+                "auth" -> SetupSheetContent(model, state.address) { sheet = null }
                 else -> ReceiveSheet(state.address)
             }
         }
@@ -174,7 +176,7 @@ private fun BalanceCard(state: AppModel.State, onSend: () -> Unit, onReceive: ()
 }
 
 @Composable
-private fun ActivityRow(item: HistoryItem, me: String) {
+private fun ActivityRow(item: HistoryItem, me: String, onOpen: () -> Unit) {
     val context = LocalContext.current
     val outgoing = item.from == me
     val tint = if (outgoing) Brand.text else Brand.mint
@@ -183,7 +185,10 @@ private fun ActivityRow(item: HistoryItem, me: String) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Brand.card)
-            .clickable { context.startActivity(Intent(Intent.ACTION_VIEW, explorerTx(item.hash))) }
+            .clickable {
+                onOpen()
+                context.startActivity(Intent(Intent.ACTION_VIEW, explorerTx(item.hash)))
+            }
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -244,7 +249,10 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
                 EgoCard {
                     SectionLabel("Transaction")
                     Text(hash, fontFamily = Mono, fontSize = 12.sp, color = Brand.text)
-                    TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, explorerTx(hash))) }) {
+                    TextButton(onClick = {
+                        model.stepOut()
+                        context.startActivity(Intent(Intent.ACTION_VIEW, explorerTx(hash)))
+                    }) {
                         Text("View on EgoScan", color = Brand.lime)
                     }
                 }
@@ -266,7 +274,7 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
                     scope.launch {
                         when (val r = model.send(recipient, amount, memo)) {
                             is AppModel.SendOutcome.Sent -> sent = r.hash
-                            is AppModel.SendOutcome.Failed -> problem = r.message
+                            is AppModel.SendOutcome.Failed -> problem = r.message.ifEmpty { null }
                         }
                         busy = false
                     }
@@ -276,7 +284,10 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
             else -> {
                 EgoField(
                     to, { to = it }, "To (${EgoNetwork.current.prefix}…)", mono = true,
-                    trailing = { IconButton(onClick = { scan.launch(scanOptions()) }) { Icon(Icons.Filled.QrCodeScanner, "Scan", tint = Brand.lime) } },
+                    trailing = { IconButton(onClick = {
+                        model.stepOut()
+                        scan.launch(scanOptions())
+                    }) { Icon(Icons.Filled.QrCodeScanner, "Scan", tint = Brand.lime) } },
                 )
                 if (recipient.isNotEmpty() && !recipientOK) Text("That isn't an Ego address.", color = Brand.danger, fontSize = 12.sp)
                 EgoField(amountText, { amountText = it.replace(',', '.') }, "Amount (EGOC)", number = true)

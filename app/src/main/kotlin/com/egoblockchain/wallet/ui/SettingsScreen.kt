@@ -28,6 +28,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,11 +39,16 @@ import androidx.compose.ui.unit.sp
 import com.egoblockchain.egokit.EgoChain
 import com.egoblockchain.wallet.AppModel
 import com.egoblockchain.wallet.BuildConfig
+import com.egoblockchain.wallet.rememberDeviceAuth
+import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(model: AppModel, state: AppModel.State) {
     val context = LocalContext.current
+    val auth = rememberDeviceAuth()
+    val scope = rememberCoroutineScope()
+    var problem by remember { mutableStateOf<String?>(null) }
     var phrase by remember { mutableStateOf<List<String>?>(null) }
     var copied by remember { mutableStateOf(false) }
     var confirmReveal by remember { mutableStateOf(false) }
@@ -72,7 +78,9 @@ fun SettingsScreen(model: AppModel, state: AppModel.State) {
                 PhraseGrid(it)
                 TextButton(onClick = { phrase = null }) { Text("Hide recovery phrase", color = Brand.muted) }
             }
+            problem?.let { ProblemBanner(it) }
         }
+        AuthenticatorCard(model, state.address)
         EgoCard {
             SectionLabel("Network")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -102,10 +110,11 @@ fun SettingsScreen(model: AppModel, state: AppModel.State) {
         }
         EgoCard {
             SectionLabel("About")
-            LinkRow("Terms of Service") { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://egoblockchain.com/terms"))) }
-            LinkRow("Privacy Policy") { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://egoblockchain.com/privacy"))) }
+            LinkRow("Terms of Service") { model.stepOut(); context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://egoblockchain.com/terms"))) }
+            LinkRow("Privacy Policy") { model.stepOut(); context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://egoblockchain.com/privacy"))) }
             InfoRow("Version", BuildConfig.VERSION_NAME, null)
         }
+        SecondaryButton("Lock wallet") { model.lock() }
         SecondaryButton("Log out", color = Brand.danger) { confirmLogOut = true }
         Text(
             "Logging out removes the wallet from this phone. Your coins stay on the network; you'll need your 24 words or raw seed to log back in.",
@@ -121,8 +130,17 @@ fun SettingsScreen(model: AppModel, state: AppModel.State) {
             text = { Text("Make sure nobody can see your screen. Anyone who sees these words can take your coins.", color = Brand.muted) },
             confirmButton = {
                 TextButton(onClick = {
-                    phrase = model.revealPhrase()
                     confirmReveal = false
+                    scope.launch {
+                        when (val r = model.revealPhrase(auth)) {
+                            is AppModel.Reveal.Words -> {
+                                phrase = r.words
+                                problem = null
+                            }
+                            AppModel.Reveal.Cancelled -> problem = null
+                            is AppModel.Reveal.Problem -> problem = r.message
+                        }
+                    }
                 }) { Text("Show", color = Brand.warning) }
             },
             dismissButton = { TextButton(onClick = { confirmReveal = false }) { Text("Cancel", color = Brand.text) } },
@@ -137,7 +155,7 @@ fun SettingsScreen(model: AppModel, state: AppModel.State) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmLogOut = false
-                    model.deleteWallet()
+                    scope.launch { problem = model.logOut(auth) }
                 }) { Text("Log out", color = Brand.danger) }
             },
             dismissButton = { TextButton(onClick = { confirmLogOut = false }) { Text("Cancel", color = Brand.text) } },

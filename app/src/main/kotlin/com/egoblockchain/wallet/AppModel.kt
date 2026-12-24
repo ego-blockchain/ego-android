@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.egoblockchain.egokit.EgoAddress
@@ -15,6 +16,7 @@ import com.egoblockchain.egokit.GatewayClient
 import com.egoblockchain.egokit.GatewayDirectory
 import com.egoblockchain.egokit.GatewayError
 import com.egoblockchain.egokit.HistoryItem
+import com.egoblockchain.egokit.Mnemonic
 import com.egoblockchain.egokit.RecoveryInput
 import com.egoblockchain.egokit.Transactions
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +29,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class AppModel(app: Application) : AndroidViewModel(app) {
-    enum class Phase { LOADING, ONBOARDING, READY }
+    enum class Phase { LOADING, ONBOARDING, LOCKED, READY }
 
     data class State(
         val phase: Phase = Phase.LOADING,
@@ -39,6 +41,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val refreshing: Boolean = false,
         val error: String? = null,
         val gatewayHost: String? = null,
+        val lockProblem: String? = null,
+        val seedMissing: Boolean = false,
+        val unlocking: Boolean = false,
     )
 
     sealed class SendOutcome {
@@ -46,26 +51,42 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         data class Failed(val message: String) : SendOutcome()
     }
 
+    private sealed class SeedRead {
+        class Got(val seed: ByteArray) : SeedRead()
+        data object Cancelled : SeedRead()
+        data class Problem(val message: String, val missing: Boolean = false) : SeedRead()
+    }
+
     private val prefs = app.getSharedPreferences("ego", Context.MODE_PRIVATE)
     private val vault = SeedVault(app)
+    val authenticator = Authenticator(app)
+    val codeGate = CodeGate(authenticator)
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
     private var key: EgoKey? = null
     private lateinit var directory: GatewayDirectory
     private var refreshJob: Job? = null
+    private var leftAt: Long? = null
+    private var steppedOutAt = 0L
 
     init {
         val chain = EgoChain.of(prefs.getString("ego.network", null)) ?: EgoNetwork.defaultChain()
         useNetwork(chain)
         watchNetwork(app)
-        viewModelScope.launch {
-            val seed = withContext(Dispatchers.IO) { runCatching { vault.load() }.getOrNull() }
-            if (seed == null) {
-                _state.update { it.copy(phase = Phase.ONBOARDING) }
-            } else {
-                open(withContext(Dispatchers.Default) { EgoKey(seed) })
-            }
+        _state.update {
+            if (vault.exists) it.copy(phase = Phase.LOCKED, address = storedAddress()) else it.copy(phase = Phase.ONBOARDING)
         }
+    }
+
+    private fun addressKey() = if (EgoNetwork.current == EgoChain.MAINNET) "ego.wallet.address.mainnet" else "ego.wallet.address"
+
+    private fun storedAddress() = prefs.getString(addressKey(), null) ?: ""
+
+    private fun remember(k: EgoKey) {
+        val edit = prefs.edit().putString("ego.wallet.address", k.address(EgoChain.TESTNET))
+        val main = runCatching { k.address(EgoChain.MAINNET) }.getOrDefault("")
+        if (main.isNotEmpty()) edit.putString("ego.wallet.address.mainnet", main)
+        edit.apply()
     }
 
     private fun useNetwork(chain: EgoChain) {
@@ -73,7 +94,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val base = getApplication<Application>().filesDir
         val dir = if (chain == EgoChain.MAINNET) File(base, "Mainnet") else base
         directory = GatewayDirectory(FileGatewayStore(File(dir, "gateways.json")))
-        _state.update { it.copy(network = chain, address = key?.address ?: "", balance = null, height = null, history = emptyList()) }
+        _state.update {
+            it.copy(network = chain, address = key?.address ?: storedAddress(), balance = null, height = null, history = emptyList())
+        }
     }
 
     private fun watchNetwork(app: Application) {
@@ -89,8 +112,73 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun open(k: EgoKey) {
         key = k
-        _state.update { it.copy(phase = Phase.READY, address = k.address, error = null) }
+        _state.update { it.copy(phase = Phase.READY, address = k.address, error = null, lockProblem = null, seedMissing = false) }
         refresh()
+    }
+
+    private suspend fun readSeed(auth: DeviceAuth, title: String): SeedRead {
+        when (val r = auth.confirm(title)) {
+            DeviceAuth.Result.Ok -> Unit
+            DeviceAuth.Result.Cancelled -> return SeedRead.Cancelled
+            DeviceAuth.Result.NoScreenLock -> return SeedRead.Problem(VaultError.NoScreenLock().message!!)
+            is DeviceAuth.Result.Failed -> return SeedRead.Problem(r.message)
+        }
+        repeat(2) { attempt ->
+            try {
+                return SeedRead.Got(withContext(Dispatchers.IO) { vault.load() })
+            } catch (e: VaultError.NeedsAuth) {
+                if (attempt == 0 && Build.VERSION.SDK_INT < 30 && auth.confirmCredential(title)) return@repeat
+                return SeedRead.Problem("The phone didn't open the wallet's key. Try again and use your PIN, pattern or password.")
+            } catch (e: VaultError.Missing) {
+                return SeedRead.Problem(e.message!!, missing = true)
+            } catch (e: Exception) {
+                return SeedRead.Problem(e.message ?: "The wallet's key couldn't be read.")
+            }
+        }
+        return SeedRead.Cancelled
+    }
+
+    suspend fun unlock(auth: DeviceAuth) {
+        if (_state.value.unlocking || _state.value.phase != Phase.LOCKED) return
+        _state.update { it.copy(unlocking = true) }
+        when (val r = readSeed(auth, "Unlock your Ego wallet")) {
+            is SeedRead.Got -> {
+                val k = withContext(Dispatchers.Default) { EgoKey(r.seed) }
+                remember(k)
+                open(k)
+            }
+            SeedRead.Cancelled -> _state.update { it.copy(lockProblem = null) }
+            is SeedRead.Problem -> _state.update { it.copy(lockProblem = r.message, seedMissing = r.missing) }
+        }
+        _state.update { it.copy(unlocking = false) }
+    }
+
+    fun lock() {
+        if (!vault.exists || _state.value.phase != Phase.READY) return
+        key = null
+        refreshJob?.cancel()
+        _state.update { it.copy(phase = Phase.LOCKED, lockProblem = null, refreshing = false) }
+    }
+
+    fun stepOut() {
+        steppedOutAt = System.currentTimeMillis()
+    }
+
+    fun wentToBackground() {
+        if (_state.value.phase != Phase.READY) return
+        val now = System.currentTimeMillis()
+        if (authenticator.awaitingCode || now - steppedOutAt < 15_000) {
+            leftAt = now
+        } else {
+            lock()
+        }
+    }
+
+    fun cameBack() {
+        val left = leftAt ?: return
+        leftAt = null
+        steppedOutAt = 0
+        if (System.currentTimeMillis() - left > Authenticator.CODE_TRIP_MS) lock()
     }
 
     fun newPhrase(): Pair<ByteArray, List<String>> {
@@ -98,25 +186,75 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return k.seed to k.phrase
     }
 
-    fun finishSetup(seed: ByteArray) {
-        viewModelScope.launch {
-            val k = withContext(Dispatchers.Default) { EgoKey(seed) }
-            withContext(Dispatchers.IO) { vault.save(seed) }
-            open(k)
+    suspend fun create(auth: DeviceAuth, seed: ByteArray): String? {
+        try {
+            withContext(Dispatchers.IO) { vault.prepare() }
+        } catch (e: VaultError) {
+            return e.message
+        } catch (e: Exception) {
+            return e.message ?: "This phone couldn't make a key for the wallet."
         }
+        when (val r = auth.confirm("Protect your Ego wallet")) {
+            DeviceAuth.Result.Ok -> Unit
+            DeviceAuth.Result.Cancelled -> return null
+            DeviceAuth.Result.NoScreenLock -> return VaultError.NoScreenLock().message
+            is DeviceAuth.Result.Failed -> return r.message
+        }
+        repeat(2) { attempt ->
+            try {
+                withContext(Dispatchers.IO) { vault.save(seed) }
+                val k = withContext(Dispatchers.Default) { EgoKey(seed) }
+                remember(k)
+                open(k)
+                return null
+            } catch (e: VaultError.NeedsAuth) {
+                if (attempt == 0 && Build.VERSION.SDK_INT < 30 && auth.confirmCredential("Protect your Ego wallet")) return@repeat
+                return "The phone didn't open the wallet's key. Try again and use your PIN, pattern or password."
+            } catch (e: Exception) {
+                return e.message ?: "The wallet couldn't be saved on this phone."
+            }
+        }
+        return null
     }
 
-    fun restore(text: String): String? = when (val r = RecoveryInput.seed(text)) {
-        is RecoveryInput.Result.Seed -> {
-            finishSetup(r.seed)
-            null
-        }
+    suspend fun restore(auth: DeviceAuth, text: String): String? = when (val r = RecoveryInput.seed(text)) {
+        is RecoveryInput.Result.Seed -> create(auth, r.seed)
         is RecoveryInput.Result.UnknownWord -> "\"${r.word}\" isn't one of the recovery words. Check the spelling."
         RecoveryInput.Result.InvalidPhrase -> "These words don't form a valid phrase. Check the order and spelling."
         RecoveryInput.Result.InvalidSeed -> "A raw seed is 64 characters, 0 to 9 and a to f. Check it against Ego Desktop."
     }
 
-    fun revealPhrase(): List<String> = key?.phrase ?: emptyList()
+    sealed class Reveal {
+        class Words(val words: List<String>) : Reveal()
+        data object Cancelled : Reveal()
+        data class Problem(val message: String) : Reveal()
+    }
+
+    suspend fun revealPhrase(auth: DeviceAuth): Reveal {
+        if (!codeGate.require(Authenticator.Action.REVEAL)) return Reveal.Cancelled
+        stepOut()
+        return when (val r = readSeed(auth, "Show your recovery phrase")) {
+            is SeedRead.Got -> Reveal.Words(Mnemonic.words(r.seed))
+            SeedRead.Cancelled -> Reveal.Cancelled
+            is SeedRead.Problem -> Reveal.Problem(r.message)
+        }
+    }
+
+    suspend fun logOut(auth: DeviceAuth): String? {
+        stepOut()
+        return when (val r = auth.confirm("Log out of Ego Wallet on this phone")) {
+            DeviceAuth.Result.Ok -> {
+                deleteWallet()
+                null
+            }
+            DeviceAuth.Result.Cancelled -> null
+            DeviceAuth.Result.NoScreenLock -> {
+                deleteWallet()
+                null
+            }
+            is DeviceAuth.Result.Failed -> r.message
+        }
+    }
 
     fun setNetwork(chain: EgoChain) {
         if (chain == _state.value.network) return
@@ -128,6 +266,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun deleteWallet() {
         refreshJob?.cancel()
         vault.delete()
+        authenticator.forget()
+        prefs.edit().remove("ego.wallet.address").remove("ego.wallet.address.mainnet").apply()
         key = null
         _state.value = State(phase = Phase.ONBOARDING, network = EgoNetwork.current)
     }
@@ -177,6 +317,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun send(to: String, amount: Long, memo: String): SendOutcome {
         val k = key ?: return SendOutcome.Failed("Unlock your wallet first.")
+        if (!codeGate.require(Authenticator.Action.SEND)) return SendOutcome.Failed("")
         return try {
             val info = perform { it.nonce(k.address) }
             val balance = _state.value.balance

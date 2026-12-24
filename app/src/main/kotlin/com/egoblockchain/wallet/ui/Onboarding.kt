@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import com.egoblockchain.egokit.RecoveryInput
 import com.egoblockchain.wallet.AppModel
 import com.egoblockchain.wallet.R
+import com.egoblockchain.wallet.rememberDeviceAuth
+import kotlinx.coroutines.launch
 
 private enum class Step { WELCOME, CREATE, CONFIRM, RESTORE }
 
@@ -56,6 +59,7 @@ private enum class Step { WELCOME, CREATE, CONFIRM, RESTORE }
 fun Onboarding(model: AppModel) {
     var step by rememberSaveable { mutableStateOf(Step.WELCOME) }
     val fresh = remember { model.newPhrase() }
+    val auth = rememberDeviceAuth()
     BackHandler(enabled = step != Step.WELCOME) {
         step = if (step == Step.CONFIRM) Step.CREATE else Step.WELCOME
     }
@@ -72,8 +76,8 @@ fun Onboarding(model: AppModel) {
                 PhraseGrid(fresh.second)
                 PrimaryButton("I wrote them down") { step = Step.CONFIRM }
             }
-            Step.CONFIRM -> ConfirmPhrase(fresh.second, onBack = { step = Step.CREATE }) { model.finishSetup(fresh.first) }
-            Step.RESTORE -> Restore(model, onBack = { step = Step.WELCOME })
+            Step.CONFIRM -> ConfirmPhrase(fresh.second, onBack = { step = Step.CREATE }) { model.create(auth, fresh.first) }
+            Step.RESTORE -> Restore(onBack = { step = Step.WELCOME }) { text -> model.restore(auth, text) }
         }
     }
 }
@@ -168,7 +172,9 @@ fun Page(title: String, onBack: (() -> Unit)?, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun ConfirmPhrase(words: List<String>, onBack: () -> Unit, onDone: () -> Unit) {
+private fun ConfirmPhrase(words: List<String>, onBack: () -> Unit, onDone: suspend () -> String?) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     val positions = remember { (0 until 24).shuffled().take(3).sorted() }
     val answers = remember { mutableStateListOf("", "", "") }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -178,20 +184,26 @@ private fun ConfirmPhrase(words: List<String>, onBack: () -> Unit, onDone: () ->
             EgoField(answers[i], { answers[i] = it.trim() }, "Word ${position + 1}", mono = true)
         }
         problem?.let { ProblemBanner(it) }
-        PrimaryButton("Finish", enabled = answers.none { it.isBlank() }) {
+        PrimaryButton("Finish", enabled = !busy && answers.none { it.isBlank() }) {
             val wrong = positions.indices.firstOrNull { answers[it].lowercase() != words[positions[it]] }
             if (wrong != null) {
                 problem = "Word ${positions[wrong] + 1} doesn't match. Check your paper and try again."
             } else {
-                onDone()
+                busy = true
+                scope.launch {
+                    problem = onDone()
+                    busy = false
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Restore(model: AppModel, onBack: () -> Unit) {
+private fun Restore(onBack: () -> Unit, onRestore: suspend (String) -> String?) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     SecureWindow()
@@ -205,8 +217,12 @@ private fun Restore(model: AppModel, onBack: () -> Unit) {
         )
         NoteCard("Your 24 words, separated by spaces, or the Raw Seed (hex) from Ego Desktop's recovery screen: 64 characters, with or without the spaces.")
         problem?.let { ProblemBanner(it) }
-        PrimaryButton("Restore wallet", enabled = RecoveryInput.looksComplete(text)) {
-            problem = model.restore(text)
+        PrimaryButton("Restore wallet", enabled = !busy && RecoveryInput.looksComplete(text)) {
+            busy = true
+            scope.launch {
+                problem = onRestore(text)
+                busy = false
+            }
         }
     }
 }
