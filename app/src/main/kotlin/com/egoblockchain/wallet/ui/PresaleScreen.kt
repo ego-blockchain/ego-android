@@ -238,15 +238,22 @@ fun PresaleScreen(model: AppModel, onBack: () -> Unit) {
     var ious by remember { mutableStateOf<List<PresaleIOU>>(emptyList()) }
     var opening by remember { mutableStateOf<PresaleIOU?>(null) }
     var copied by remember { mutableStateOf(false) }
+    var paying by remember { mutableStateOf<com.egoblockchain.egokit.ExternalAsset?>(null) }
 
     LaunchedEffect(Unit) {
         ious = withContext(Dispatchers.IO) { PresaleIOU.all(model.presaleFolder) }
+        if (model.external.assets.isEmpty()) launch { model.external.refresh() }
         try {
             config = Presale.config()
         } catch (e: Exception) {
             configProblem = model.message(e)
         }
         prices = runCatching { Presale.coinPrices() }.getOrDefault(emptyMap())
+    }
+
+    paying?.let { asset ->
+        CoinSendPage(model, asset, made?.depositAddress, made?.payAmount?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }) { paying = null }
+        return
     }
 
     opening?.let { iou ->
@@ -379,6 +386,7 @@ fun PresaleScreen(model: AppModel, onBack: () -> Unit) {
                         Icon(if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy, "Copy", tint = Brand.lime, modifier = Modifier.size(18.dp))
                     }
                     Text(if (payCoin == "USDT") "Send USDT on Ethereum (ERC-20)." else "Send it on ${Presale.networkName(payCoin)}.", color = Brand.warning, fontSize = 12.sp)
+                    model.external.assets.firstOrNull { it.asset == payCoin }?.let { asset -> SecondaryButton("Send now") { paying = asset } }
                 }
             }
         } else {

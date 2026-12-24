@@ -33,8 +33,10 @@ Done:
 - Earnings: live rate, session counter, reward breakdown and node status from your own Ego Desktop (direct or forwarded by other gateways), and rewards paid on chain
 - EGUSD: balance, convert EGOC and pay EGUSD; payments made with no node in reach wait on the phone and go out in order once one answers, with retry and cancel
 - Shielded EGOC: notes found in the pool from every device (Ego Desktop, extension, phones), shield in fixed-size notes, unshield with zero-knowledge proofs made on the phone
+- Other coins: BTC, ETH, BNB, SOL, ADA, XRP, TRX, LTC, DOGE, USDT and USDC at the addresses Ego Desktop derives from the same phrase, balances from public services, receive with QR, send signed on the phone by the Rust core (pre-sale IOUs can pay the treasury from here)
+- Local gateways: Ego Desktop computers on the same Wi-Fi found over DNS-SD (Android NSD) with their pinned certificates, tried first
 
-Next, ported from the iPhone app: other coins, local gateways on Wi-Fi.
+Next, ported from the iPhone app: Activity filters, alerts.
 
 ## Build
 

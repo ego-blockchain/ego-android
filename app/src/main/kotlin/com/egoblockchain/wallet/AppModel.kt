@@ -95,6 +95,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var refreshJob: Job? = null
     private var leftAt: Long? = null
     private var steppedOutAt = 0L
+    private val nearby = LocalGatewayBrowser(app) { list -> viewModelScope.launch { directory.setLocal(list) } }
     val nodeLinkPending = NodeLinkPending(File(app.filesDir, "nodelink-pending.json"))
     internal val walletKey: EgoKey? get() = key
     val account by lazy { AccountStore(this) }
@@ -102,16 +103,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val storage by lazy { StorageStore(this) }
     val explorer by lazy { ExplorerTabs(this) }
     val shielded by lazy { ShieldedStore(this) }
+    val external by lazy { ExternalStore(this) }
     val buyBook by lazy { com.egoblockchain.egokit.BuyBook(File(getApplication<Application>().filesDir, "buys.json")) }
     val presaleFolder: File get() = File(getApplication<Application>().filesDir, "Pre-sale IOUs")
     val presaleAddresses: Pair<String, String>? get() = key?.let { com.egoblockchain.egokit.Presale.mainnetAddress(it.publicKey) to it.address(EgoChain.TESTNET) }
 
     fun launch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job = viewModelScope.launch(block = block)
 
+    override fun onCleared() {
+        nearby.stop()
+        super.onCleared()
+    }
+
     init {
         val chain = EgoChain.of(prefs.getString("ego.network", null)) ?: EgoNetwork.defaultChain()
         useNetwork(chain)
         watchNetwork(app)
+        nearby.start()
         _state.update {
             if (vault.exists) it.copy(phase = Phase.LOCKED, address = storedAddress()) else it.copy(phase = Phase.ONBOARDING)
         }
@@ -146,6 +154,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     viewModelScope.launch { directory.networkChanged() }
+                    nearby.restart()
                 }
             })
         }
@@ -302,6 +311,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (chain == _state.value.network) return
         prefs.edit().putString("ego.network", chain.key).apply()
         useNetwork(chain)
+        nearby.restart()
         refresh()
     }
 
@@ -316,6 +326,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         account.forget()
         messenger.forget()
         shielded.forget()
+        external.forget()
         prefs.edit().remove("ego.wallet.address").remove("ego.wallet.address.mainnet").apply()
         key = null
         _state.value = State(phase = Phase.ONBOARDING, network = EgoNetwork.current)

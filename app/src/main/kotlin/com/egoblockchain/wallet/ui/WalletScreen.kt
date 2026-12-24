@@ -102,6 +102,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         "presale" -> { PresaleScreen(model) { page = null }; return }
         "earnings" -> { EarningsScreen(model) { page = null }; return }
         "shielded" -> { ShieldedScreen(model, state) { page = null }; return }
+        else -> page?.takeIf { it.startsWith("coin:") }?.let { p -> CoinScreen(model, p.removePrefix("coin:")) { page = null }; return }
     }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -116,6 +117,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         item { if (EgoNetwork.current == EgoChain.MAINNET) BuyCard { page = "buy" } else PresaleCard { page = "presale" } }
         item { EgusdCard(model, state) }
         item { ShieldedCard(model) { page = "shielded" } }
+        item { OtherCoinsCard(model) { id -> page = "coin:$id" } }
         item { SectionLabel("Activity") }
         if (state.history.isEmpty()) {
             item {
