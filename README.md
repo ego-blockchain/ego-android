@@ -1,0 +1,38 @@
+# Ego Wallet for Android
+
+Native Android wallet for the Ego blockchain, built with Kotlin and Jetpack Compose. It is the Android version of the Ego Wallet iPhone app and talks to the network the same way: through Ego Desktop computers that act as gateways. Keys and signatures never leave the phone.
+
+## What is in this repository
+
+| Folder | What it is |
+| --- | --- |
+| `egokit/` | Kotlin library: keys, addresses, 24-word phrases, transaction signing, gateway client and gateway directory. Plain JVM, tested on CI. |
+| `app/` | The Android app (Compose UI). |
+
+The quantum-safe parts (Dilithium signatures, mainnet hybrid addresses and more) come from `ego-wallet-core`, the same Rust library Ego Desktop and the iPhone app use, so every phone derives byte-identical keys and addresses. CI builds it for Android from the `ego-blockchain-` repository at the tag in `CORE_REF`.
+
+## Status
+
+Done:
+
+- Create a wallet (24 words, check 3 of them) or restore from 24 words or the raw seed
+- Seed kept encrypted with a key from Android Keystore, never backed up
+- Balance, activity, send (with QR scan) and receive (QR)
+- Testnet and mainnet, gateway discovery with signed announcements and pinned certificates
+- Settings: address, recovery phrase, network, log out
+
+Next, ported from the iPhone app: Storage, Explorer, Chat, Games, Market, Governance and Staking, Buy, Earnings, EGUSD, shielded coins, other coins, authenticator and app lock, local gateways on Wi-Fi.
+
+## Build
+
+CI (`.github/workflows/android.yml`) builds the native library, runs the EgoKit tests against it and uploads a debug APK as an artifact.
+
+Local build needs JDK 17, the Android SDK and NDK, Rust with the Android targets and `cargo-ndk`:
+
+```sh
+git clone https://github.com/ego-blockchain/ego-blockchain-.git core-src
+cd core-src && git checkout wallet-core-0.7.0
+sed -i 's/^crate-type = .*/crate-type = ["rlib", "staticlib", "cdylib"]/' crates/ego-wallet-core/Cargo.toml
+cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 --platform 26 -o ../ego-android/app/src/main/jniLibs build --release -p ego-wallet-core
+cd ../ego-android && gradle :app:assembleDebug
+```

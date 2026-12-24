@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+app/src/main/jniLibs/
+native/
+*.keystore
+*.jks
+keystore.properties
+core-src/

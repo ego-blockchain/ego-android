@@ -1,0 +1,95 @@
+package com.egoblockchain.wallet.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.egoblockchain.wallet.AppModel
+
+private enum class Tab(val title: String, val icon: ImageVector) {
+    WALLET("Wallet", Icons.Filled.AccountBalanceWallet),
+    STORAGE("Storage", Icons.Filled.Cloud),
+    EXPLORER("Explorer", Icons.Filled.Explore),
+    CHAT("Chat", Icons.AutoMirrored.Filled.Chat),
+    GAME("Game", Icons.Filled.SportsEsports),
+    SETTINGS("Settings", Icons.Filled.Settings),
+}
+
+@Composable
+fun MainTabs(model: AppModel, state: AppModel.State) {
+    var tab by rememberSaveable { mutableStateOf(Tab.WALLET) }
+    Scaffold(
+        containerColor = Brand.ink,
+        bottomBar = {
+            NavigationBar(containerColor = Brand.card, tonalElevation = 0.dp) {
+                Tab.entries.forEach { t ->
+                    NavigationBarItem(
+                        selected = tab == t,
+                        onClick = { tab = t },
+                        icon = { Icon(t.icon, null) },
+                        label = { Text(t.title, fontSize = 10.sp, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Brand.ink,
+                            selectedTextColor = Brand.lime,
+                            indicatorColor = Brand.lime,
+                            unselectedIconColor = Brand.muted,
+                            unselectedTextColor = Brand.muted,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (tab) {
+                Tab.WALLET -> WalletScreen(model, state)
+                Tab.SETTINGS -> SettingsScreen(model, state)
+                else -> NotYet(tab)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotYet(tab: Tab) {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        PageTitle(tab.title)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(tab.icon, null, tint = Brand.lime, modifier = Modifier.size(48.dp))
+                Text("${tab.title} is coming to Android", color = Brand.text, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "It works in the iPhone app and Ego Desktop today and is being brought over to this app next.",
+                    color = Brand.muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}

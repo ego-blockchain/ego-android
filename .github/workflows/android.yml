@@ -1,0 +1,85 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  CORE_REF: wallet-core-0.7.0
+
+jobs:
+  build:
+    name: Wallet core + EgoKit tests + APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get ego-wallet-core
+        uses: actions/checkout@v4
+        with:
+          repository: ego-blockchain/ego-blockchain-
+          ref: ${{ env.CORE_REF }}
+          path: core-src
+          fetch-depth: 1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: core-src -> target
+          key: ${{ env.CORE_REF }}
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build libego_wallet_core.so
+        working-directory: core-src
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'true'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z'
+          CARGO_PROFILE_RELEASE_DEBUG: 'false'
+          CARGO_PROFILE_RELEASE_STRIP: 'true'
+          CARGO_PROFILE_RELEASE_PANIC: 'abort'
+        run: |
+          set -e
+          sed -i 's/^crate-type = .*/crate-type = ["rlib", "staticlib", "cdylib"]/' crates/ego-wallet-core/Cargo.toml
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 --platform 26 \
+            -o "$GITHUB_WORKSPACE/app/src/main/jniLibs" build --release -p ego-wallet-core
+          cargo build --release -p ego-wallet-core
+          mkdir -p "$GITHUB_WORKSPACE/native/host"
+          cp target/release/libego_wallet_core.so "$GITHUB_WORKSPACE/native/host/"
+          ls -la "$GITHUB_WORKSPACE"/app/src/main/jniLibs/* "$GITHUB_WORKSPACE/native/host"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: EgoKit tests
+        run: gradle --no-daemon :egokit:test -PegoCoreLib="$GITHUB_WORKSPACE/native/host"
+
+      - name: Build the APK
+        run: gradle --no-daemon :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ego-wallet-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports
+          path: egokit/build/reports/tests/

@@ -1,0 +1,4 @@
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep interface com.egoblockchain.egokit.CoreLibrary { *; }
+-dontwarn java.awt.**
