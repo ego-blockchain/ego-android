@@ -176,7 +176,6 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
         const val REQUEST_RETRY = 120L
         const val REQUEST_GIVE_UP = 7 * 86_400L
         const val RECEIPT_WINDOW = 2 * 86_400L
-        const val ALERT_WINDOW = 10 * 60L
         const val MAX_AVATAR_BYTES = 96 * 1024
         const val ALERT_WINDOW = 10 * 60L
 
