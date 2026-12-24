@@ -28,6 +28,7 @@ import com.egoblockchain.egokit.StorageRecord
 import com.egoblockchain.egokit.EgoStorage
 import com.egoblockchain.egokit.Transactions
 import com.egoblockchain.egokit.creditsMint
+import com.egoblockchain.egokit.creditsPay
 import com.egoblockchain.egokit.credits
 import com.egoblockchain.egokit.egocPriceUsd
 import com.egoblockchain.egokit.isConfirmed
@@ -64,11 +65,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val seedMissing: Boolean = false,
         val unlocking: Boolean = false,
         val credits: Long? = null,
+        val queued: List<com.egoblockchain.egokit.QueuedPayment> = emptyList(),
     )
 
     sealed class SendOutcome {
         data class Sent(val hash: String) : SendOutcome()
         data class Failed(val message: String) : SendOutcome()
+        data object Queued : SendOutcome()
     }
 
     private sealed class SeedRead {
@@ -85,6 +88,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<State> = _state
     private var key: EgoKey? = null
     private lateinit var directory: GatewayDirectory
+    private lateinit var outbox: com.egoblockchain.egokit.Outbox
+    private var flushing = false
+    private var flushLoop: Job? = null
+    private val justSent = mutableListOf<HistoryItem>()
     private var refreshJob: Job? = null
     private var leftAt: Long? = null
     private var steppedOutAt = 0L
@@ -125,8 +132,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val base = getApplication<Application>().filesDir
         val dir = if (chain == EgoChain.MAINNET) File(base, "Mainnet") else base
         directory = GatewayDirectory(FileGatewayStore(File(dir, "gateways.json")))
+        outbox = com.egoblockchain.egokit.Outbox(File(dir, "outbox.json"))
+        justSent.clear()
         _state.update {
-            it.copy(network = chain, address = key?.address ?: storedAddress(), balance = null, height = null, history = emptyList())
+            it.copy(network = chain, address = key?.address ?: storedAddress(), balance = null, height = null, history = emptyList(), credits = null, queued = outbox.items(key?.address ?: storedAddress()))
         }
     }
 
@@ -143,8 +152,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun open(k: EgoKey) {
         key = k
-        _state.update { it.copy(phase = Phase.READY, address = k.address, error = null, lockProblem = null, seedMissing = false) }
+        _state.update { it.copy(phase = Phase.READY, address = k.address, error = null, lockProblem = null, seedMissing = false, queued = outbox.items(k.address)) }
         refresh()
+        if (_state.value.queued.any { it.waiting }) keepFlushing()
     }
 
     private suspend fun readSeed(auth: DeviceAuth, title: String): SeedRead {
@@ -296,6 +306,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteWallet() {
         refreshJob?.cancel()
+        outbox.removeAll(_state.value.address)
+        flushLoop?.cancel()
+        flushLoop = null
+        justSent.clear()
         vault.delete()
         authenticator.forget()
         account.forget()
@@ -420,11 +434,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         refreshJob = viewModelScope.launch {
             _state.update { it.copy(refreshing = true) }
             val address = k.address
+            var reached = false
             try {
                 val balance = perform { it.balance(address) }
                 _state.update { it.copy(balance = balance.uegoc, height = balance.height, error = null) }
+                reached = true
                 val history = runCatching { perform { it.history(address, 50) } }.getOrNull()
-                if (history != null) _state.update { it.copy(history = history.distinctBy { h -> h.hash }.sortedByDescending { h -> h.timestamp }) }
+                if (history != null) {
+                    confirmJustSent(history)
+                    _state.update { it.copy(history = withJustSent(history.distinctBy { h -> h.hash })) }
+                }
                 val credits = runCatching { perform { it.credits(address) }.credits }.getOrNull()
                 if (credits != null) _state.update { it.copy(credits = credits) }
             } catch (e: Exception) {
@@ -432,6 +451,186 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 _state.update { it.copy(refreshing = false) }
             }
+            if (reached) flushOutbox()
+        }
+    }
+
+    private fun withJustSent(list: List<HistoryItem>): List<HistoryItem> {
+        val known = list.map { it.hash.lowercase() }.toSet()
+        val now = System.currentTimeMillis() / 1000
+        synchronized(justSent) {
+            justSent.removeAll { known.contains(it.hash.lowercase()) || it.timestamp < now - (if (it.blockHeight == null) 30 * 60 else 24 * 3_600) }
+            if (justSent.isEmpty()) return list.sortedByDescending { it.timestamp }
+            return (justSent + list).sortedByDescending { it.timestamp }
+        }
+    }
+
+    private suspend fun confirmJustSent(list: List<HistoryItem>) {
+        val known = list.map { it.hash.lowercase() }.toSet()
+        val waiting = synchronized(justSent) { justSent.filter { it.blockHeight == null && !known.contains(it.hash.lowercase()) } }
+        for (item in waiting) {
+            val found = runCatching { perform { it.transaction(item.hash) } }.getOrNull() ?: continue
+            if (!found.hash.equals(item.hash, ignoreCase = true) || found.blockHeight == null) continue
+            synchronized(justSent) {
+                val i = justSent.indexOfFirst { it.hash == item.hash }
+                if (i >= 0) justSent[i] = found
+            }
+        }
+    }
+
+    private fun notePending(item: com.egoblockchain.egokit.QueuedPayment, hash: String) {
+        val pending = HistoryItem(
+            hash, item.from, item.to, item.amount, System.currentTimeMillis() / 1000, item.memo.ifEmpty { null },
+            if (item.kind == com.egoblockchain.egokit.QueuedPayment.Kind.EGOC) "transfer" else "credits_pay", null, item.signed?.feeUegoc,
+        )
+        synchronized(justSent) {
+            justSent.removeAll { it.hash == hash }
+            justSent.add(pending)
+        }
+        _state.update { s -> s.copy(history = withJustSent(s.history.filter { it.hash != hash })) }
+        watchJustSent()
+    }
+
+    private var watchingJustSent = false
+
+    private fun watchJustSent() {
+        if (watchingJustSent) return
+        watchingJustSent = true
+        viewModelScope.launch {
+            try {
+                repeat(24) {
+                    delay(5_000)
+                    if (synchronized(justSent) { justSent.none { it.blockHeight == null } }) return@launch
+                    refreshJob?.join()
+                    refresh()
+                }
+            } finally {
+                watchingJustSent = false
+            }
+        }
+    }
+
+    val spendableEGOC: Long?
+        get() = _state.value.balance?.let { b ->
+            val held = outbox.committed(com.egoblockchain.egokit.QueuedPayment.Kind.EGOC, _state.value.address)
+            if (b > held) b - held else 0
+        }
+
+    val spendableCredits: Long?
+        get() = _state.value.credits?.let { c ->
+            val held = outbox.committed(com.egoblockchain.egokit.QueuedPayment.Kind.EGUSD, _state.value.address)
+            if (c > held) c - held else 0
+        }
+
+    private suspend fun sign(item: com.egoblockchain.egokit.QueuedPayment): SignedTransaction {
+        val k = key
+        if (k == null || k.address != item.from) throw locked()
+        val info = perform { it.nonce(k.address) }
+        return withContext(Dispatchers.Default) {
+            when (item.kind) {
+                com.egoblockchain.egokit.QueuedPayment.Kind.EGOC ->
+                    Transactions.transfer(k, item.to, item.amount, info.next, info.feeUegoc, item.memo, version = info.txVersion)
+                com.egoblockchain.egokit.QueuedPayment.Kind.EGUSD ->
+                    Transactions.creditsPay(k, item.to, item.amount, info.next, info.feeUegoc, version = info.txVersion)
+            }
+        }
+    }
+
+    private suspend fun alreadySent(tx: SignedTransaction): Boolean {
+        if (_state.value.history.any { it.hash == tx.hash }) return true
+        return perform { it.transaction(tx.hash) }?.hash == tx.hash
+    }
+
+    private suspend fun pay(start: com.egoblockchain.egokit.QueuedPayment): SendOutcome {
+        var item = start
+        return try {
+            val signed = item.signed ?: sign(item).also { item = item.copy(signed = it) }
+            val hash = submit(signed)
+            notePending(item, hash)
+            SendOutcome.Sent(hash)
+        } catch (e: Exception) {
+            if (!isUnreachable(e)) throw e
+            outbox.add(item)
+            _state.update { it.copy(queued = outbox.items(item.from)) }
+            keepFlushing()
+            SendOutcome.Queued
+        }
+    }
+
+    suspend fun flushOutbox() {
+        val k = key ?: return
+        if (flushing) return
+        flushing = true
+        var sentAny = false
+        try {
+            for (id in outbox.items(k.address).filter { it.waiting }.map { it.id }) {
+                var item = outbox.items.firstOrNull { it.id == id } ?: continue
+                try {
+                    val already = item.signed
+                    if (already != null && alreadySent(already)) {
+                        outbox.remove(id)
+                        sentAny = true
+                        continue
+                    }
+                    val signed = item.signed ?: sign(item).also {
+                        item = item.copy(signed = it)
+                        outbox.update(item)
+                    }
+                    val hash = submit(signed, refreshAfter = false)
+                    notePending(item, hash)
+                    outbox.remove(id)
+                    sentAny = true
+                } catch (e: Exception) {
+                    if (isUnreachable(e)) return
+                    outbox.update(item.copy(rejected = message(e)))
+                }
+            }
+        } finally {
+            flushing = false
+            _state.update { it.copy(queued = outbox.items(k.address)) }
+            if (sentAny) viewModelScope.launch { refreshJob?.join(); refresh() }
+        }
+    }
+
+    private fun keepFlushing() {
+        if (flushLoop?.isActive == true) return
+        flushLoop = viewModelScope.launch {
+            while (true) {
+                delay(30_000)
+                if (_state.value.queued.none { it.waiting }) break
+                if (_state.value.phase == Phase.READY) flushOutbox()
+            }
+        }
+    }
+
+    suspend fun retryQueued(id: String) {
+        val item = outbox.items.firstOrNull { it.id == id } ?: return
+        val signed = item.signed
+        if (signed != null && runCatching { alreadySent(signed) }.getOrDefault(false)) {
+            outbox.remove(id)
+            _state.update { it.copy(queued = outbox.items(item.from)) }
+            return
+        }
+        outbox.update(item.copy(signed = null, rejected = null))
+        _state.update { it.copy(queued = outbox.items(item.from)) }
+        flushOutbox()
+        keepFlushing()
+    }
+
+    fun cancelQueued(id: String) {
+        outbox.remove(id)
+        _state.update { it.copy(queued = outbox.items(it.address)) }
+    }
+
+    suspend fun payEGUSD(to: String, credits: Long): SendOutcome {
+        val k = key ?: return SendOutcome.Failed("Unlock your wallet first.")
+        if (!codeGate.require(Authenticator.Action.SEND)) return SendOutcome.Failed("")
+        val spendable = spendableCredits
+        if (spendable != null && credits > spendable) return SendOutcome.Failed("You have ${EGUSD.format(spendable)}.")
+        return try {
+            pay(com.egoblockchain.egokit.QueuedPayment(kind = com.egoblockchain.egokit.QueuedPayment.Kind.EGUSD, from = k.address, to = to.trim(), amount = credits))
+        } catch (e: Exception) {
+            SendOutcome.Failed(message(e))
         }
     }
 
@@ -445,24 +644,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun send(to: String, amount: Long, memo: String): SendOutcome {
         val k = key ?: return SendOutcome.Failed("Unlock your wallet first.")
         if (!codeGate.require(Authenticator.Action.SEND)) return SendOutcome.Failed("")
+        val item = com.egoblockchain.egokit.QueuedPayment(kind = com.egoblockchain.egokit.QueuedPayment.Kind.EGOC, from = k.address, to = to.trim(), amount = amount, memo = memo.trim())
         return try {
-            val info = perform { it.nonce(k.address) }
-            val balance = _state.value.balance
-            if (balance != null && amount + info.feeUegoc > balance) {
+            val info = runCatching { perform { it.nonce(k.address) } }.getOrElse { e ->
+                if (isUnreachable(e)) return pay(item)
+                throw e
+            }
+            val spendable = spendableEGOC
+            if (spendable != null && amount + info.feeUegoc > spendable) {
                 return SendOutcome.Failed("Not enough EGOC for this amount and the network fee.")
             }
             val tx = withContext(Dispatchers.Default) {
-                Transactions.transfer(k, to.trim(), amount, info.next, info.feeUegoc, memo.trim(), version = info.txVersion)
+                Transactions.transfer(k, item.to, amount, info.next, info.feeUegoc, item.memo, version = info.txVersion)
             }
-            val hash = perform { it.submit(tx) }.txHash
-            refresh()
-            SendOutcome.Sent(hash)
+            pay(item.copy(signed = tx))
         } catch (e: Exception) {
-            SendOutcome.Failed(e.message ?: "The payment wasn't sent.")
+            SendOutcome.Failed(message(e).ifEmpty { "The payment wasn't sent." })
         }
     }
-
-    val spendableCredits: Long? get() = _state.value.credits
 
     fun message(e: Throwable): String {
         if (e is GatewayError.Rpc && e.code == NOT_HERE) {

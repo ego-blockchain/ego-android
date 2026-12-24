@@ -109,9 +109,11 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
     ) {
         item { PageTitle("Wallet", trailing = { RefreshButton(state.refreshing) { model.refresh() } }) }
         item { BalanceCard(state, onSend = { sheet = "send" }, onReceive = { sheet = "receive" }) }
+        if (state.queued.isNotEmpty()) item { QueuedPaymentsCard(model, state) }
         state.error?.let { item { ProblemBanner(it) } }
         item { EarningsCard(model) { page = "earnings" } }
         item { if (EgoNetwork.current == EgoChain.MAINNET) BuyCard { page = "buy" } else PresaleCard { page = "presale" } }
+        item { EgusdCard(model, state) }
         item { SectionLabel("Activity") }
         if (state.history.isEmpty()) {
             item {
@@ -236,6 +238,7 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf<String?>(null) }
+    var waiting by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val amount = Amount.parse(amountText)
     val recipient = to.trim()
@@ -248,7 +251,7 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(
-            when { sent != null -> "On its way"; reviewing -> "Review"; else -> "Send EGOC" },
+            when { sent != null -> "On its way"; waiting -> "Waiting to send"; reviewing -> "Review"; else -> "Send EGOC" },
             style = MaterialTheme.typography.headlineSmall, color = Brand.text,
         )
         val hash = sent
@@ -265,6 +268,10 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
                         Text("View on EgoScan", color = Brand.lime)
                     }
                 }
+                PrimaryButton("Done", onClick = onClose)
+            }
+            waiting -> {
+                Text("No Ego node can be reached right now. Your payment is kept on this phone and sent automatically as soon as one answers.", color = Brand.muted)
                 PrimaryButton("Done", onClick = onClose)
             }
             reviewing && amount != null -> {
@@ -284,6 +291,7 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
                         when (val r = model.send(recipient, amount, memo)) {
                             is AppModel.SendOutcome.Sent -> sent = r.hash
                             is AppModel.SendOutcome.Failed -> problem = r.message.ifEmpty { null }
+                            AppModel.SendOutcome.Queued -> waiting = true
                         }
                         busy = false
                     }
