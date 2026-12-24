@@ -31,6 +31,8 @@ import com.egoblockchain.egokit.creditsMint
 import com.egoblockchain.egokit.credits
 import com.egoblockchain.egokit.egocPriceUsd
 import com.egoblockchain.egokit.isConfirmed
+import com.egoblockchain.egokit.nodeEarnings
+import com.egoblockchain.egokit.rewards
 import com.egoblockchain.egokit.storageFile
 import com.egoblockchain.egokit.storagePlan
 import kotlinx.coroutines.async
@@ -332,6 +334,50 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
 
     internal suspend fun knownGateways(): List<CachedGateway> = directory.known()
+
+    sealed class NodeLookup {
+        data class Found(val node: com.egoblockchain.egokit.NodeEarnings) : NodeLookup()
+        data object NotFound : NodeLookup()
+        data class Unreachable(val why: String) : NodeLookup()
+    }
+
+    suspend fun myNodeEarnings(): NodeLookup {
+        val k = key ?: return NodeLookup.Unreachable("Unlock your wallet first.")
+        var own = directory.gateways(k.address)
+        if (own.isEmpty()) {
+            runCatching { perform { it.gatewayList() } }.getOrNull()?.let {
+                directory.merge(it)
+                own = directory.gateways(k.address)
+            }
+        }
+        var problem: String? = null
+        for (g in own.take(3)) {
+            try {
+                return NodeLookup.Found(GatewayClient(g, 8).nodeEarnings(k))
+            } catch (e: Exception) {
+                problem = message(e)
+            }
+        }
+        val tried = own.take(3).map { it.endpoint }.toSet()
+        val forwarders = directory.known().map { it.announcement.gateway }.filter { it.endpoint !in tried }.take(NOT_HERE_TRIES)
+        for (g in forwarders) {
+            try {
+                return NodeLookup.Found(GatewayClient(g, 8).nodeEarnings(k))
+            } catch (e: GatewayError.Rpc) {
+                if (e.code == com.egoblockchain.egokit.NodeEarningsRequest.CANNOT_FORWARD || e.code == NOT_HERE) continue
+                if (e.code == com.egoblockchain.egokit.NodeEarningsRequest.DESKTOP_ABSENT) return NodeLookup.Unreachable(e.message ?: "")
+                if (problem == null) problem = message(e)
+            } catch (e: Exception) {
+                if (problem == null) problem = message(e)
+            }
+        }
+        return problem?.let { NodeLookup.Unreachable(it) } ?: NodeLookup.NotFound
+    }
+
+    suspend fun rewards(): com.egoblockchain.egokit.RewardsSummary {
+        val address = _state.value.address
+        return perform { it.rewards(address) }
+    }
 
     internal suspend fun gatewayCandidates(): List<GatewayClient> {
         val out = mutableListOf<GatewayClient>()

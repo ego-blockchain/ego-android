@@ -30,8 +30,9 @@ Done:
 - Staking, Governance and theft holds (in Settings): stake and unstake, stake and knowledge votes with hidden answers revealed by the phone, new proposals with knowledge tests, spam reports, hold votes, appeals and return votes
 - Buy (mainnet, from January 1, 2027): card or crypto through the payment server, receipts checked against the sale wallet's signature, coins claimed to the wallet
 - Pre-sale (testnet, until mainnet): price rounds, card checkout or crypto to the treasury, password-sealed IOU files made by the Rust core, opened and shared from the phone
+- Earnings: live rate, session counter, reward breakdown and node status from your own Ego Desktop (direct or forwarded by other gateways), and rewards paid on chain
 
-Next, ported from the iPhone app: Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
+Next, ported from the iPhone app: EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
 
 ## Build
 

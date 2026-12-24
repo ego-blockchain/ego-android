@@ -100,6 +100,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
     when (page) {
         "buy" -> { BuyScreen(model, state) { page = null }; return }
         "presale" -> { PresaleScreen(model) { page = null }; return }
+        "earnings" -> { EarningsScreen(model) { page = null }; return }
     }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -109,6 +110,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         item { PageTitle("Wallet", trailing = { RefreshButton(state.refreshing) { model.refresh() } }) }
         item { BalanceCard(state, onSend = { sheet = "send" }, onReceive = { sheet = "receive" }) }
         state.error?.let { item { ProblemBanner(it) } }
+        item { EarningsCard(model) { page = "earnings" } }
         item { if (EgoNetwork.current == EgoChain.MAINNET) BuyCard { page = "buy" } else PresaleCard { page = "presale" } }
         item { SectionLabel("Activity") }
         if (state.history.isEmpty()) {
