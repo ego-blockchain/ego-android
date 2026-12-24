@@ -159,7 +159,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val balance = perform { it.balance(address) }
                 _state.update { it.copy(balance = balance.uegoc, height = balance.height, error = null) }
                 val history = runCatching { perform { it.history(address, 50) } }.getOrNull()
-                if (history != null) _state.update { it.copy(history = history.sortedByDescending { h -> h.timestamp }) }
+                if (history != null) _state.update { it.copy(history = history.distinctBy { h -> h.hash }.sortedByDescending { h -> h.timestamp }) }
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.message ?: "Couldn't reach the Ego network.") }
             } finally {

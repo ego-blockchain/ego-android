@@ -39,6 +39,7 @@ import com.egoblockchain.egokit.EgoChain
 import com.egoblockchain.wallet.AppModel
 import com.egoblockchain.wallet.BuildConfig
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(model: AppModel, state: AppModel.State) {
     val context = LocalContext.current

@@ -256,7 +256,7 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
                     SummaryRow("Amount", "${Amount.format(amount)} EGOC")
                     SummaryRow("Network fee", fee?.let { "${Amount.format(it)} EGOC" } ?: "—")
                     if (memo.isNotBlank()) SummaryRow("Memo", memo)
-                    SummaryRow("Total", "${Amount.format(amount + (fee ?: 0))} EGOC", bold = true)
+                    SummaryRow("Total", "${Amount.format(amount + (fee ?: 0L))} EGOC", bold = true)
                 }
                 NoteCard("A payment can't be reversed once it's sent.")
                 problem?.let { ProblemBanner(it) }
@@ -281,7 +281,7 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
                 if (recipient.isNotEmpty() && !recipientOK) Text("That isn't an Ego address.", color = Brand.danger, fontSize = 12.sp)
                 EgoField(amountText, { amountText = it.replace(',', '.') }, "Amount (EGOC)", number = true)
                 state.balance?.let { bal ->
-                    val max = (bal - (fee ?: 0)).coerceAtLeast(0)
+                    val max = (bal - (fee ?: 0L)).coerceAtLeast(0L)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("You have ${Amount.format(bal)} EGOC", color = Brand.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                         listOf("25%" to max / 4, "50%" to max / 2, "Max" to max).forEach { (label, v) ->
@@ -289,10 +289,10 @@ private fun SendSheet(model: AppModel, state: AppModel.State, onClose: () -> Uni
                         }
                     }
                 }
-                if (amountText.isNotEmpty() && (amount ?: 0) == 0L) Text("Enter an amount with up to 6 decimals.", color = Brand.danger, fontSize = 12.sp)
+                if (amountText.isNotEmpty() && (amount ?: 0L) == 0L) Text("Enter an amount with up to 6 decimals.", color = Brand.danger, fontSize = 12.sp)
                 EgoField(memo, { memo = it }, "Memo (optional)")
                 if (!memoOK) Text("The memo is too long.", color = Brand.danger, fontSize = 12.sp)
-                PrimaryButton("Review", enabled = recipientOK && (amount ?: 0) > 0 && memoOK) { reviewing = true }
+                PrimaryButton("Review", enabled = recipientOK && (amount ?: 0L) > 0L && memoOK) { reviewing = true }
             }
         }
     }
