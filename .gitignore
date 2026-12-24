@@ -13,3 +13,5 @@ native/
 *.jks
 keystore.properties
 core-src/
+hs_err_pid*.log
+replay_pid*.log
