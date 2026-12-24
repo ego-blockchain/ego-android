@@ -111,7 +111,7 @@ class FileGatewayStore(private val file: File) : GatewayStore {
         runCatching {
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(egoJson.encodeToString(serializer, gateways))
+            tmp.writeSyncedText(egoJson.encodeToString(serializer, gateways))
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)

@@ -18,6 +18,8 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.egoblockchain.egokit.writeSyncedText
+import com.egoblockchain.egokit.replaceSynced
 import com.egoblockchain.egokit.AccountRecord
 import com.egoblockchain.egokit.Dao
 import com.egoblockchain.egokit.EGUSD
@@ -178,8 +180,7 @@ class AlertStore(private val context: Context) {
         if (!create) return null
         val seed = SecureBytes.random(32)
         return runCatching {
-            readerFile.parentFile?.mkdirs()
-            readerFile.writeBytes(seed)
+            readerFile.replaceSynced(seed)
             seed
         }.getOrNull()
     }
@@ -210,7 +211,7 @@ class AlertStore(private val context: Context) {
             runCatching {
                 val f = namesFile(folder)
                 val tmp = File(folder, f.name + ".tmp")
-                tmp.writeText(egoJson.encodeToString(MapSerializer(String.serializer(), String.serializer()), names))
+                tmp.writeSyncedText(egoJson.encodeToString(MapSerializer(String.serializer(), String.serializer()), names))
                 if (!tmp.renameTo(f)) {
                     f.delete()
                     tmp.renameTo(f)

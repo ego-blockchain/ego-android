@@ -191,7 +191,7 @@ class BuyBook(private val file: File) {
         runCatching {
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(egoJson.encodeToString(list, items))
+            tmp.writeSyncedText(egoJson.encodeToString(list, items))
             if (!tmp.renameTo(file)) {
                 file.writeText(egoJson.encodeToString(list, items))
                 tmp.delete()

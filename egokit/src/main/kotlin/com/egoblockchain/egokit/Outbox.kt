@@ -75,7 +75,7 @@ class Outbox(private val file: File) {
             }
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(egoJson.encodeToString(list, stored))
+            tmp.writeSyncedText(egoJson.encodeToString(list, stored))
             if (!tmp.renameTo(file)) {
                 file.writeText(tmp.readText())
                 tmp.delete()

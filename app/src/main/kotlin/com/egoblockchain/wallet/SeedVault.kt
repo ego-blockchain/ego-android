@@ -1,5 +1,6 @@
 package com.egoblockchain.wallet
 
+import com.egoblockchain.egokit.writeSynced
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
@@ -17,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 sealed class VaultError(message: String) : Exception(message) {
     class NeedsAuth : VaultError("Confirm it's you first.")
     class NoScreenLock : VaultError("Set a screen lock (PIN, pattern or password) on this phone first. Ego Wallet keeps your recovery key behind it.")
-    class Missing : VaultError("This phone no longer has your wallet's key. Android deletes it if the screen lock is turned off. Your coins are safe: restore the wallet with its 24 words or raw seed.")
+    class Missing : VaultError("This phone can no longer open your wallet. This happens if the screen lock was turned off, or the phone shut down while the wallet was being saved. Your coins are safe: restore the wallet with its 24 words or raw seed.")
 }
 
 class SeedVault(private val context: Context) {
@@ -86,7 +87,7 @@ class SeedVault(private val context: Context) {
         }
         val iv = c.iv
         val tmp = File(file.path + ".tmp")
-        tmp.writeBytes(byteArrayOf(FORMAT, iv.size.toByte()) + iv + sealed)
+        tmp.writeSynced(byteArrayOf(FORMAT, iv.size.toByte()) + iv + sealed)
         if (!tmp.renameTo(file)) {
             file.delete()
             tmp.renameTo(file)

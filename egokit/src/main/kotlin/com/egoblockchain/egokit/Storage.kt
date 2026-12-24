@@ -341,7 +341,7 @@ class FileLibrary(private val file: File, seed: ByteArray) {
         val sealed = nonce + AesGcm.seal(key, nonce, plain)
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeBytes(sealed)
+        tmp.writeSynced(sealed)
         if (!tmp.renameTo(file)) {
             file.delete()
             if (!tmp.renameTo(file)) throw StorageError.corrupt

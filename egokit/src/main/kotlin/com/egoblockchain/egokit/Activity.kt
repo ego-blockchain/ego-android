@@ -78,7 +78,7 @@ data class KindHistorySnapshot(val address: String, val lists: Map<String, List<
         runCatching {
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(egoJson.encodeToString(serializer(), this))
+            tmp.writeSyncedText(egoJson.encodeToString(serializer(), this))
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)

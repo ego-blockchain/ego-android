@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.egoblockchain.egokit.replaceSynced
 import com.egoblockchain.egokit.Totp
 import kotlinx.coroutines.CompletableDeferred
 import java.io.File
@@ -127,7 +128,7 @@ class Authenticator(private val context: Context) {
         c.init(Cipher.ENCRYPT_MODE, key())
         val sealed = c.doFinal(secret)
         val iv = c.iv
-        file.writeBytes(byteArrayOf(iv.size.toByte()) + iv + sealed)
+        file.replaceSynced(byteArrayOf(iv.size.toByte()) + iv + sealed)
         true
     }.getOrDefault(false)
 }

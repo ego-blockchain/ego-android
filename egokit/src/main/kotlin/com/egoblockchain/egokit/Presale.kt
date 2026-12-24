@@ -223,7 +223,7 @@ class PresaleIOU private constructor(
             val safe = id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { UUID.randomUUID().toString() }
             val file = File(folder, "ego-presale-iou-$safe.json")
             val tmp = File(folder, file.name + ".tmp")
-            tmp.writeText(pretty.encodeToString(JsonElement.serializer(), CanonicalJson.sorted(json)))
+            tmp.writeSyncedText(pretty.encodeToString(JsonElement.serializer(), CanonicalJson.sorted(json)))
             if (!tmp.renameTo(file)) {
                 file.writeText(tmp.readText())
                 tmp.delete()

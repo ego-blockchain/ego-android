@@ -9,6 +9,7 @@ import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.egoblockchain.egokit.writeSynced
 import com.egoblockchain.egokit.EGUSD
 import com.egoblockchain.egokit.EgoKey
 import com.egoblockchain.egokit.EgoShareLink
@@ -306,7 +307,7 @@ class StorageStore(private val model: AppModel) {
     private fun writeAtomic(file: File, data: ByteArray) {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + "." + UUID.randomUUID() + ".tmp")
-        tmp.writeBytes(data)
+        tmp.writeSynced(data)
         if (!tmp.renameTo(file)) {
             file.delete()
             tmp.renameTo(file)

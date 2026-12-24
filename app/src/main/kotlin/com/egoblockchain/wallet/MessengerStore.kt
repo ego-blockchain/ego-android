@@ -6,6 +6,7 @@ import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.egoblockchain.egokit.writeSyncedText
 import com.egoblockchain.egokit.AccountRecord
 import com.egoblockchain.egokit.EgoAI
 import com.egoblockchain.egokit.EgoShareLink
@@ -281,7 +282,7 @@ class MessengerStore(private val model: AppModel, private val account: AccountSt
         val target = file
         runCatching {
             val tmp = File(target.parentFile, target.name + ".tmp")
-            tmp.writeText(egoJson.encodeToString(SavedMessenger.serializer(), saved))
+            tmp.writeSyncedText(egoJson.encodeToString(SavedMessenger.serializer(), saved))
             if (!tmp.renameTo(target)) {
                 target.delete()
                 tmp.renameTo(target)

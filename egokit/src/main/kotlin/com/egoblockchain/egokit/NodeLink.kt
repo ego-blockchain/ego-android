@@ -409,7 +409,7 @@ class NodeLinkPending(private val file: File) {
         runCatching {
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(egoJson.encodeToString(serializer, items))
+            tmp.writeSyncedText(egoJson.encodeToString(serializer, items))
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)

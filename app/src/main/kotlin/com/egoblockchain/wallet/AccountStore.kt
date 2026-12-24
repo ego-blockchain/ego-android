@@ -1,5 +1,6 @@
 package com.egoblockchain.wallet
 
+import com.egoblockchain.egokit.writeSyncedText
 import com.egoblockchain.egokit.AccountRecord
 import com.egoblockchain.egokit.EgoKey
 import com.egoblockchain.egokit.GatewayClient
@@ -91,7 +92,7 @@ class AccountStore(private val model: AppModel) {
     private fun write(envelope: AccountRecord.Envelope, file: File) {
         runCatching {
             val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(egoJson.encodeToString(AccountRecord.Envelope.serializer(), envelope))
+            tmp.writeSyncedText(egoJson.encodeToString(AccountRecord.Envelope.serializer(), envelope))
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)
