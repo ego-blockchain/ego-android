@@ -35,8 +35,9 @@ Done:
 - Shielded EGOC: notes found in the pool from every device (Ego Desktop, extension, phones), shield in fixed-size notes, unshield with zero-knowledge proofs made on the phone
 - Other coins: BTC, ETH, BNB, SOL, ADA, XRP, TRX, LTC, DOGE, USDT and USDC at the addresses Ego Desktop derives from the same phrase, balances from public services, receive with QR, send signed on the phone by the Rust core (pre-sale IOUs can pay the treasury from here)
 - Local gateways: Ego Desktop computers on the same Wi-Fi found over DNS-SD (Android NSD) with their pinned certificates, tried first
+- Activity: All, Sent, Received and Rewards (each asked of up to 3 gateways and every local one, kept on the phone), 5, 10 or 50 to a page with older pages loaded on demand, and a detail view that checks the block with a second Ego Desktop
 
-Next, ported from the iPhone app: Activity filters, alerts.
+Next, ported from the iPhone app: alerts.
 
 ## Build
 

@@ -118,16 +118,7 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         item { EgusdCard(model, state) }
         item { ShieldedCard(model) { page = "shielded" } }
         item { OtherCoinsCard(model) { id -> page = "coin:$id" } }
-        item { SectionLabel("Activity") }
-        if (state.history.isEmpty()) {
-            item {
-                Text(
-                    if (state.refreshing) "Loading…" else "No payments yet. Coins you send or receive show up here.",
-                    color = Brand.muted, style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-        items(state.history, key = { it.hash }) { ActivityRow(it, state.address) { model.stepOut() } }
+        item { ActivitySection(model, state) }
     }
     AuthReminderDialog(model) { sheet = "auth" }
     if (sheet != null) {
@@ -187,47 +178,6 @@ private fun BalanceCard(state: AppModel.State, onSend: () -> Unit, onReceive: ()
             PrimaryButton("Send", Modifier.weight(1f), onClick = onSend)
             SecondaryButton("Receive", Modifier.weight(1f), onClick = onReceive)
         }
-    }
-}
-
-@Composable
-private fun ActivityRow(item: HistoryItem, me: String, onOpen: () -> Unit) {
-    val context = LocalContext.current
-    val outgoing = item.from == me
-    val tint = if (outgoing) Brand.text else Brand.mint
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brand.card)
-            .clickable {
-                onOpen()
-                context.startActivity(Intent(Intent.ACTION_VIEW, explorerTx(item.hash)))
-            }
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(
-                if (outgoing) Icons.AutoMirrored.Filled.CallMade else Icons.AutoMirrored.Filled.CallReceived,
-                null, tint = tint, modifier = Modifier.size(18.dp),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (outgoing) "To ${shortAddress(item.to)}" else "From ${shortAddress(item.from)}",
-                color = Brand.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1,
-            )
-            Text(
-                listOfNotNull(relativeTime(item.timestamp), item.memo?.takeIf { it.isNotBlank() }).joinToString(" · "),
-                color = Brand.muted, fontSize = 12.sp, maxLines = 1,
-            )
-        }
-        Text(
-            (if (outgoing) "−" else "+") + Amount.format(item.amount),
-            color = tint, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-        )
     }
 }
 

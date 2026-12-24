@@ -37,6 +37,7 @@ import com.egoblockchain.egokit.rewards
 import com.egoblockchain.egokit.storageFile
 import com.egoblockchain.egokit.storagePlan
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -66,7 +67,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val unlocking: Boolean = false,
         val credits: Long? = null,
         val queued: List<com.egoblockchain.egokit.QueuedPayment> = emptyList(),
-    )
+        val historyLimit: Int = HISTORY_STEP,
+        val updatedAt: Long = 0,
+    ) {
+        val mayHaveOlderHistory: Boolean get() = history.size >= historyLimit && historyLimit < HISTORY_MAX
+    }
+
+    sealed class BlockCheck {
+        data object Pending : BlockCheck()
+        data class Confirmed(val height: Long) : BlockCheck()
+        data class OneSource(val height: Long) : BlockCheck()
+    }
 
     sealed class SendOutcome {
         data class Sent(val hash: String) : SendOutcome()
@@ -93,6 +104,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var flushLoop: Job? = null
     private val justSent = mutableListOf<HistoryItem>()
     private var refreshJob: Job? = null
+    private lateinit var kindHistoryFile: File
+    private var savedByKind: Map<String, List<HistoryItem>>? = null
     private var leftAt: Long? = null
     private var steppedOutAt = 0L
     private val nearby = LocalGatewayBrowser(app) { list -> viewModelScope.launch { directory.setLocal(list) } }
@@ -142,9 +155,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val dir = if (chain == EgoChain.MAINNET) File(base, "Mainnet") else base
         directory = GatewayDirectory(FileGatewayStore(File(dir, "gateways.json")))
         outbox = com.egoblockchain.egokit.Outbox(File(dir, "outbox.json"))
+        kindHistoryFile = File(dir, "history-kinds.json")
+        savedByKind = null
         justSent.clear()
         _state.update {
-            it.copy(network = chain, address = key?.address ?: storedAddress(), balance = null, height = null, history = emptyList(), credits = null, queued = outbox.items(key?.address ?: storedAddress()))
+            it.copy(network = chain, address = key?.address ?: storedAddress(), balance = null, height = null, history = emptyList(), credits = null, queued = outbox.items(key?.address ?: storedAddress()), historyLimit = HISTORY_STEP, updatedAt = 0)
         }
     }
 
@@ -327,6 +342,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         messenger.forget()
         shielded.forget()
         external.forget()
+        runCatching { kindHistoryFile.delete() }
+        savedByKind = null
         prefs.edit().remove("ego.wallet.address").remove("ego.wallet.address.mainnet").apply()
         key = null
         _state.value = State(phase = Phase.ONBOARDING, network = EgoNetwork.current)
@@ -428,6 +445,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         const val NOT_HERE = -32601
         const val NOT_HERE_TRIES = 4
         const val HISTORY_MAX = 500
+        const val HISTORY_STEP = 50
+        const val HISTORY_SOURCES = 3
+        const val HISTORY_KEEP = 2_000
 
         fun isUnreachable(e: Throwable): Boolean = when (e) {
             is GatewayError.Unreachable -> true
@@ -452,11 +472,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val balance = perform { it.balance(address) }
                 _state.update { it.copy(balance = balance.uegoc, height = balance.height, error = null) }
                 reached = true
-                val history = runCatching { perform { it.history(address, 50) } }.getOrNull()
+                val history = runCatching { perform { it.history(address, _state.value.historyLimit) } }.getOrNull()
                 if (history != null) {
                     confirmJustSent(history)
                     _state.update { it.copy(history = withJustSent(history.distinctBy { h -> h.hash })) }
                 }
+                _state.update { it.copy(updatedAt = System.currentTimeMillis()) }
                 val credits = runCatching { perform { it.credits(address) }.credits }.getOrNull()
                 if (credits != null) _state.update { it.copy(credits = credits) }
             } catch (e: Exception) {
@@ -466,6 +487,58 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             if (reached) flushOutbox()
         }
+    }
+
+    suspend fun loadOlderHistory() {
+        if (!_state.value.mayHaveOlderHistory) return
+        _state.update { it.copy(historyLimit = minOf(it.historyLimit + HISTORY_STEP, HISTORY_MAX)) }
+        refresh()
+        refreshJob?.join()
+    }
+
+    fun savedHistory(kind: String): List<HistoryItem>? {
+        val address = key?.address ?: return null
+        return kindLists(address)[kind]
+    }
+
+    private fun kindLists(address: String): Map<String, List<HistoryItem>> {
+        savedByKind?.let { return it }
+        val loaded = com.egoblockchain.egokit.KindHistorySnapshot.load(kindHistoryFile)?.takeIf { it.address == address }?.lists ?: emptyMap()
+        savedByKind = loaded
+        return loaded
+    }
+
+    suspend fun history(kind: String, limit: Int): List<HistoryItem> {
+        val address = key?.address ?: throw locked()
+        val sources = maxOf(HISTORY_SOURCES, 1 + directory.nearby().size)
+        val clients = gatewayCandidates().take(sources)
+        if (clients.isEmpty()) throw GatewayError.Unreachable("Couldn't reach the Ego network.")
+        val results = coroutineScope {
+            clients.map { c -> async { runCatching { c.history(address, limit, kind) } } }.map { it.await() }
+        }
+        val answers = results.mapNotNull { it.getOrNull() }.map { com.egoblockchain.egokit.Activity.only(it, kind, address) }
+        if (answers.isEmpty()) {
+            directory.reportFailure()
+            throw results.firstNotNullOfOrNull { it.exceptionOrNull() } ?: GatewayError.Unreachable("Couldn't reach the Ego network.")
+        }
+        val saved = com.egoblockchain.egokit.Activity.only(kindLists(address)[kind] ?: emptyList(), kind, address)
+        val merged = com.egoblockchain.egokit.Activity.union(answers + listOf(saved), HISTORY_KEEP)
+        if (address == key?.address) {
+            val lists = kindLists(address) + (kind to merged)
+            savedByKind = lists
+            withContext(Dispatchers.IO) { com.egoblockchain.egokit.KindHistorySnapshot(address, lists).save(kindHistoryFile) }
+        }
+        return merged
+    }
+
+    suspend fun blockCheck(item: HistoryItem): BlockCheck {
+        val height = item.blockHeight ?: return BlockCheck.Pending
+        val clients = gatewayCandidates().take(3)
+        val answers = coroutineScope {
+            clients.map { c -> async { runCatching { c.transaction(item.hash) }.getOrNull() } }.map { it.await() }
+        }
+        val (count, seen) = com.egoblockchain.egokit.Activity.confirmations(item.hash, answers)
+        return if (count >= 2) BlockCheck.Confirmed(seen ?: height) else BlockCheck.OneSource(seen ?: height)
     }
 
     private fun withJustSent(list: List<HistoryItem>): List<HistoryItem> {
