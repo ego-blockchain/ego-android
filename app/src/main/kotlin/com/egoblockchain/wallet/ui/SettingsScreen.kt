@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +55,12 @@ fun SettingsScreen(model: AppModel, state: AppModel.State) {
     var copied by remember { mutableStateOf(false) }
     var confirmReveal by remember { mutableStateOf(false) }
     var confirmLogOut by remember { mutableStateOf(false) }
+    var sub by rememberSaveable { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { phrase = null } }
+    if (sub == "market") {
+        MarketScreen(model, state) { sub = null }
+        return
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -81,6 +88,10 @@ fun SettingsScreen(model: AppModel, state: AppModel.State) {
             problem?.let { ProblemBanner(it) }
         }
         AuthenticatorCard(model, state.address)
+        EgoCard {
+            SectionLabel("More")
+            LinkRow("P2P Trade", Icons.AutoMirrored.Filled.KeyboardArrowRight) { sub = "market" }
+        }
         EgoCard {
             SectionLabel("Network")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -176,9 +187,9 @@ private fun InfoRow(label: String, value: String, ok: Boolean?) {
 }
 
 @Composable
-private fun LinkRow(label: String, onClick: () -> Unit) {
+private fun LinkRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Filled.OpenInNew, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Brand.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = Brand.muted)
+        Icon(icon, null, tint = Brand.muted)
     }
 }

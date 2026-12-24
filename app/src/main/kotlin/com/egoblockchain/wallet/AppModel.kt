@@ -19,6 +19,7 @@ import com.egoblockchain.egokit.GatewayClient
 import com.egoblockchain.egokit.GatewayDirectory
 import com.egoblockchain.egokit.GatewayError
 import com.egoblockchain.egokit.HistoryItem
+import com.egoblockchain.egokit.MarketOps
 import com.egoblockchain.egokit.Mnemonic
 import com.egoblockchain.egokit.NodeLinkPending
 import com.egoblockchain.egokit.RecoveryInput
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
 import java.io.File
 
 class AppModel(app: Application) : AndroidViewModel(app) {
@@ -463,6 +465,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val k = key ?: throw locked()
         val info = perform { it.nonce(k.address) }
         val tx = withContext(Dispatchers.Default) { Transactions.creditsMint(k, amount, priceMicroUsd, info.next, info.feeUegoc, version = info.txVersion) }
+        return submit(tx)
+    }
+
+    suspend fun marketOperation(txType: String, body: JsonElement): String {
+        val k = key ?: throw locked()
+        val info = perform { it.nonce(k.address) }
+        val tx = withContext(Dispatchers.Default) {
+            MarketOps.operation(k, txType, body, info.next, info.feeUegoc, version = maxOf(3, info.txVersion))
+        }
         return submit(tx)
     }
 

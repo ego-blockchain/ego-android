@@ -26,8 +26,9 @@ Done:
 - Chat: sealed messages through the gateways (v1 and post-quantum v2 envelopes), contact cards and signed requests, replies, reactions, edits, delete for everyone, blocking, names and pictures, the account record shared with Ego Desktop, the post-quantum key switch when there is no Ego Desktop, and Ego AI
 - Storage: plans paid in EGUSD with auto-renew, files encrypted on the phone in 256 KB AES-GCM blocks, upload and download through the gateways, optimize phone storage, Ego links, on-chain storage records, files on your Ego Desktop, convert EGOC to EGUSD, and photos and videos in chat
 - Explorer: .eo sites checked on the phone (owner signature and every file fingerprint), the web over HTTPS, tabs, downloads, and window.ego for .eo apps (address sharing and contract calls, each approved on the phone)
+- P2P Trade (in Settings): the offer book for every coin with prices, limits and trader records, posting and closing EGOC offers
 
-Next, ported from the iPhone app: Market, Governance and Staking, Buy, Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
+Next, ported from the iPhone app: Governance and Staking, Buy, Earnings, EGUSD, shielded coins, other coins, local gateways on Wi-Fi.
 
 ## Build
 
