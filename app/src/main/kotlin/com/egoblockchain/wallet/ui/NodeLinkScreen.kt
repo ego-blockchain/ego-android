@@ -280,6 +280,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
                 "pot_empty" -> "Today's coins are all given out. New coins at 00:00 UTC."
                 "pool_empty" -> "The game pool has no coins left."
                 "day_limit" -> "Today's limit for all players is reached. New coins at 00:00 UTC."
+                "holding" -> "Your coins are sent once this wallet has held ${egoc(d.minBalanceUegoc, 0)} EGOC for 24 hours."
                 "low_balance" -> "Hold ${egoc(d.minBalanceUegoc, 0)} EGOC in this wallet to get coins. Points still count."
                 else -> null
             }
@@ -641,6 +642,7 @@ private fun BoardSection(g: NodeLinkGame, day: NodeLink.Day, level: NodeLink.Lev
                 GameButton("Play again for more stars", Modifier.weight(1f), primary = false) { g.restart() }
                 if (g.idx < day.levels.size - 1) GameButton("Next level", Modifier.weight(1f)) { g.select(g.idx + 1) }
             }
+            g.paying && g.me?.holdUntil != null -> NoteLine(holdNote(day), Brand.warning)
             g.paying && g.me?.history?.firstOrNull()?.status == "low_balance" ->
                 NoteLine("Coins need ${egoc(day.minBalanceUegoc, 0)} EGOC in your wallet. They are paid on your next win once you have it.", Brand.warning)
             GAME_EARNING && !g.paying -> NoteLine("Practice: points and coins are not open on ${g.net.title} yet.", Brand.warning)
@@ -1030,12 +1032,19 @@ private fun HistoryCard(g: NodeLinkGame, day: NodeLink.Day) {
     }
 }
 
+internal fun holdNote(day: NodeLink.Day): String {
+    val at = day.holdUntil ?: return ""
+    val time = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.ENGLISH).format(java.util.Date(at * 1000))
+    return "Your wallet has to hold ${egoc(day.minBalanceUegoc, 0)} EGOC for 24 hours. Keep winning: your coins are sent $time."
+}
+
 @Composable
 private fun PayoutLabel(h: NodeLink.Payout, day: NodeLink.Day) {
     when (h.status) {
         "paid" -> Text("+${egoc(h.uegoc)} EGOC", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NL.lime)
         "sent", "todo", "queued" -> Text("Sending ${egoc(h.uegoc)}…", fontSize = 13.sp, color = NL.mint)
         "low_balance" -> Text("Under ${egoc(day.minBalanceUegoc, 0)} EGOC", fontSize = 12.sp, color = Brand.warning)
+        "holding" -> Text("Waits for the 24 hours", fontSize = 12.sp, color = Brand.warning)
         "unfunded" -> Text("Game wallet empty", fontSize = 12.sp, color = Brand.warning)
         else -> Text("Share too small", fontSize = 12.sp, color = NL.dim)
     }

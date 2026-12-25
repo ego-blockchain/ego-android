@@ -373,6 +373,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
                     "pot_empty" -> note = "Today's coins are all given out. New coins at 00:00 UTC."
                     "pool_empty" -> note = "The game pool has no coins left."
                     "day_limit" -> note = "Today's limit for all players is reached. New coins at 00:00 UTC."
+                    "holding" -> note = "Your coins are sent once this wallet has held 100 EGOC for 24 hours."
                     "low_balance" -> note = "Hold 100 EGOC in this wallet to get coins."
                     "too_small" -> note = "Climb higher to earn coins: 10 m or more."
                 }
@@ -695,9 +696,11 @@ private fun EarnBox(engine: HopEngine, day: NodeLink.Day?, balance: Long?) {
                         "Your wallet needs at least ${egoc(day.minBalanceUegoc, 0)} EGOC to receive coins. It has ${egoc(balance)}.",
                         fontSize = 13.sp, color = Brand.warning,
                     )
+                } else if (day.holdUntil != null) {
+                    Text(holdNote(day), fontSize = 13.sp, color = Brand.warning)
                 } else {
                     Text(
-                        "Your wallet needs ${egoc(day.minBalanceUegoc, 0)} EGOC or more to receive coins." + if (day.noPot) "" else " New pot every day at 00:00 UTC.",
+                        "Your wallet needs ${egoc(day.minBalanceUegoc, 0)} EGOC or more, held for 24 hours, to receive coins." + if (day.noPot) "" else " New pot every day at 00:00 UTC.",
                         fontSize = 12.sp, color = NL.dim,
                     )
                 }
