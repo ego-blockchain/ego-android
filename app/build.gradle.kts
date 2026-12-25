@@ -37,6 +37,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     packaging {
         resources {
             excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
@@ -71,5 +75,6 @@ dependencies {
     implementation(libs.compose.material.icons)
     implementation(libs.zxing.core)
     implementation(libs.zxing.embedded)
+    testImplementation(libs.junit)
     debugImplementation(libs.compose.ui.tooling)
 }

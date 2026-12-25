@@ -360,12 +360,15 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         val n = net
         val a = address
         val f = finisher
+        val mine = attempt
         coins = Coins.Sending
         if (GameChain.heightOfRun(r.run) != null) fetchSpare()
         scope.launch {
             try {
                 val res = f(n, a, r.run, runs)
-                me = res.me
+                if (res.payout != null) onPaid()
+                if (attempt == mine || (n == net && a == address && res.me.earned >= (me?.earned ?: 0L))) me = res.me
+                if (attempt != mine) return@launch
                 ranks = res.rank
                 var note: String? = if (res.paying == false) "Coins start when the game opens. This run counts for the top list." else null
                 when (res.coins) {
@@ -378,14 +381,11 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
                     "too_small" -> note = "Climb higher to earn coins: 10 m or more."
                 }
                 coins = Coins.Counted(res.metres, res.payout?.uegoc, note)
-                if (res.payout != null) {
-                    Haptics.success(view)
-                    onPaid()
-                }
+                if (res.payout != null) Haptics.success(view)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                coins = Coins.Failed(e.message ?: "No answer.")
+                if (attempt == mine) coins = Coins.Failed(e.message ?: "No answer.")
             }
         }
     }
