@@ -91,6 +91,7 @@ object NodeLink {
         @SerialName("cap_left_uegoc") val capLeftUegoc: Long? = null,
         val levels: Map<String, Score> = emptyMap(),
         val history: List<Payout> = emptyList(),
+        @SerialName("cap_uegoc") val capUegoc: Long? = null,
     ) {
         val earned: Long get() = earnedUegoc ?: estUegoc
     }
@@ -122,6 +123,7 @@ object NodeLink {
 
         val instant: Boolean get() = mode == "instant"
         val noPot: Boolean get() = potUegoc == 0L
+        val dailyCap: Long get() = me?.capUegoc ?: capUegoc
         val needsBoards: Boolean get() = levels.isEmpty() && (levelCount ?: 0) > 0
     }
 

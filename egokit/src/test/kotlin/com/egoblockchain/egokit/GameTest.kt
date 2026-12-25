@@ -379,6 +379,8 @@ class NodeLinkTest {
         assertEquals(100, day.pointsPerEgoc)
         assertEquals(9_600_000L, day.me?.earned)
         assertEquals(40_400_000L, day.me?.capLeftUegoc)
+        assertEquals(50_000_000L, day.dailyCap)
+        assertEquals(30_000_000L, day.copy(me = day.me?.copy(capUegoc = 30_000_000L)).dailyCap)
         assertNull(day.me?.rank)
         assertEquals(3, day.me?.history?.first()?.level)
         assertNotEquals(day.me?.history?.first()?.id, day.me?.history?.last()?.id)

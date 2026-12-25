@@ -276,7 +276,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
             me = r.me
             val coins = r.payout?.uegoc
             val note = when (r.coins) {
-                "cap_reached" -> "You reached today's coin limit. Points still count for the top list."
+                "cap_reached" -> "You reached today's coin limit. New coins after 00:00 UTC. Points still count for the top list."
                 "pot_empty" -> "Today's coins are all given out. New coins at 00:00 UTC."
                 "pool_empty" -> "The game pool has no coins left."
                 "day_limit" -> "Today's limit for all players is reached. New coins at 00:00 UTC."
@@ -932,7 +932,7 @@ private fun PanelLabel(text: String) {
 @Composable
 private fun PotCard(g: NodeLinkGame, day: NodeLink.Day) {
     val earned = g.me?.earned ?: 0L
-    val share = if (day.capUegoc > 0) earned.toFloat() / day.capUegoc else 0f
+    val share = if (day.dailyCap > 0) earned.toFloat() / day.dailyCap else 0f
     val perEgoc = day.pointsPerEgoc ?: 100
     Panel {
         if (day.noPot) {
@@ -945,7 +945,7 @@ private fun PotCard(g: NodeLinkGame, day: NodeLink.Day) {
                 )
             }
             Text(
-                "$perEgoc points = 1 EGOC, sent after every win · max ${egoc(day.capUegoc, 0)} EGOC per wallet a day · paid from the game pool set aside from the Ecosystem",
+                "$perEgoc points = 1 EGOC, sent after every win · max ${egoc(day.dailyCap, 0)} EGOC per wallet a day · paid from the game pool set aside from the Ecosystem",
                 fontSize = 12.sp, color = NL.dim,
             )
         } else {
@@ -955,7 +955,7 @@ private fun PotCard(g: NodeLinkGame, day: NodeLink.Day) {
                 Text("of ${egoc(day.potUegoc, 0)} EGOC", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = NL.lime, modifier = Modifier.padding(bottom = 5.dp))
             }
             Text(
-                "$perEgoc points = 1 EGOC, sent after every win · max ${egoc(day.capUegoc, 0)} EGOC per wallet a day · new coins at 00:00 UTC",
+                "$perEgoc points = 1 EGOC, sent after every win · max ${egoc(day.dailyCap, 0)} EGOC per wallet a day · new coins at 00:00 UTC",
                 fontSize = 12.sp, color = NL.dim,
             )
         }
@@ -963,7 +963,7 @@ private fun PotCard(g: NodeLinkGame, day: NodeLink.Day) {
             GameStat("Players", "${day.players}", Color.White, Modifier.weight(1f))
             GameStat("All points", grouped(day.totalPoints), Color.White, Modifier.weight(1f))
         }
-        Text("You earned ${egoc(earned)} of ${egoc(day.capUegoc, 0)} EGOC today", fontSize = 11.sp, color = NL.dim)
+        Text("You earned ${egoc(earned)} of ${egoc(day.dailyCap, 0)} EGOC today", fontSize = 11.sp, color = NL.dim)
         Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(NL.line)) {
             Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(Brush.horizontalGradient(listOf(NL.mint, NL.lime))))
         }
@@ -1101,7 +1101,7 @@ private fun IntroEarnings(day: NodeLink.Day) {
         if (day.open) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IntroFigure("${egoc(low, 1)}–${egoc(high, 1)}", "EGOC a level with 3 stars", Modifier.weight(1f))
-                IntroFigure(egoc(day.capUegoc, 0), "EGOC most a day, both games", Modifier.weight(1f))
+                IntroFigure(egoc(day.dailyCap, 0), "EGOC most a day, both games", Modifier.weight(1f))
                 IntroFigure("+50%", "after 5 days in a row", Modifier.weight(1f))
             }
             val pool = if (day.noPot) {

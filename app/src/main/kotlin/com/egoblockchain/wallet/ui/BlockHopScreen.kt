@@ -293,7 +293,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
                 ranks = res.rank
                 var note: String? = if (res.paying == false) "Coins start when the game opens. This run counts for the top list." else null
                 when (res.coins) {
-                    "cap_reached" -> note = "You reached today's coin limit."
+                    "cap_reached" -> note = "You reached today's coin limit. New coins after 00:00 UTC."
                     "pot_empty" -> note = "Today's coins are all given out. New coins at 00:00 UTC."
                     "pool_empty" -> note = "The game pool has no coins left."
                     "day_limit" -> note = "Today's limit for all players is reached. New coins at 00:00 UTC."
@@ -488,7 +488,7 @@ fun BlockHopScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
                         val me = engine.me
                         val d = day
                         if (GAME_EARNING && me != null && d != null && d.open) {
-                            Text("Today: ${egoc(me.earned)} of ${egoc(d.capUegoc, 0)} EGOC", fontSize = 12.sp, color = NL.dim)
+                            Text("Today: ${egoc(me.earned)} of ${egoc(me.capUegoc ?: d.dailyCap, 0)} EGOC", fontSize = 12.sp, color = NL.dim)
                         }
                         val today = engine.ranks?.today
                         if (today != null) {
@@ -599,9 +599,9 @@ private fun EarnBox(engine: HopEngine, day: NodeLink.Day?, balance: Long?) {
             if (!day.open) {
                 Text("Coins aren't open on this network yet. Runs still count for the top list.", fontSize = 13.sp, color = Brand.warning)
             } else {
-                EarnRow("Up to", "${egoc(day.capUegoc, 0)} EGOC a day per wallet")
+                EarnRow("Up to", "${egoc(day.dailyCap, 0)} EGOC a day per wallet")
                 if (me != null) {
-                    val left = me.capLeftUegoc ?: maxOf(0L, day.capUegoc - me.earned)
+                    val left = me.capLeftUegoc ?: maxOf(0L, day.dailyCap - me.earned)
                     EarnRow("Today", "${egoc(me.earned)} earned · ${egoc(left)} left")
                 }
                 val potLeft = day.leftUegoc
