@@ -121,6 +121,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val explorer by lazy { ExplorerTabs(this) }
     val shielded by lazy { ShieldedStore(this) }
     val external by lazy { ExternalStore(this) }
+    val coverage by lazy { CoverageStore(this) }
     val buyBook by lazy { com.egoblockchain.egokit.BuyBook(File(getApplication<Application>().filesDir, "buys.json")) }
     val presaleFolder: File get() = File(getApplication<Application>().filesDir, "Pre-sale IOUs")
     val presaleAddresses: Pair<String, String>? get() = key?.let { com.egoblockchain.egokit.Presale.mainnetAddress(it.publicKey) to it.address(EgoChain.TESTNET) }
@@ -139,6 +140,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         nearby.start()
         Notify.channels(app)
         AlertWorker.schedule(app)
+        coverage.start()
         _state.update {
             if (vault.exists) it.copy(phase = Phase.LOCKED, address = storedAddress()) else it.copy(phase = Phase.ONBOARDING)
         }
@@ -352,6 +354,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         runCatching { kindHistoryFile.delete() }
         savedByKind = null
         alerts.forget()
+        coverage.turn(false)
         alertTarget = null
         prefs.edit().remove("ego.wallet.address").remove("ego.wallet.address.mainnet").apply()
         key = null
