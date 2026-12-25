@@ -151,6 +151,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
     var now by mutableLongStateOf(System.currentTimeMillis() / 1000)
     var lastReload = 0L
     private var online = 0
+    private var attempt = 0
 
     val paying: Boolean get() = GAME_EARNING && day?.open == true
 
@@ -217,10 +218,16 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         store.setString(key(l.id), egoJson.encodeToString(LinkProgress.serializer(), progress))
     }
 
+    fun leaveResult() {
+        attempt += 1
+        sending = false
+        result = null
+    }
+
     fun select(i: Int) {
         val d = day ?: return
         if (i !in d.levels.indices || !unlocked(i)) return
-        result = null
+        leaveResult()
         idx = i
         loadProgress()
     }
@@ -240,9 +247,10 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
             Haptics.success(view)
             wave += 1
             val moves = progress.moves
+            val mine = attempt
             model.viewModelScope.launch {
                 delay(750)
-                finish(l, moves)
+                finish(l, moves, mine)
             }
         }
     }
@@ -260,23 +268,25 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
 
     fun restart() {
         val l = level ?: return
-        result = null
+        leaveResult()
         progress = LinkProgress(List(l.tiles.size) { 0 }, emptyList())
         saveProgress()
         online = lit()
     }
 
-    private suspend fun finish(level: NodeLink.Level, moves: List<Int>) {
+    private suspend fun finish(level: NodeLink.Level, moves: List<Int>, mine: Int) {
         val d = day ?: return
         val stars = NodeLink.stars(moves.size, level.par)
         local = local + (level.id to maxOf(local[level.id] ?: 0, stars))
         saveLocal()
         if (!paying) {
-            result = LinkResult(level.id, stars, NodeLink.points(level, stars, 0), improved = true, practice = true)
+            if (attempt == mine) result = LinkResult(level.id, stars, NodeLink.points(level, stars, 0), improved = true, practice = true)
             return
         }
-        sending = true
-        result = LinkResult(level.id, stars, 0, improved = false, practice = false)
+        if (attempt == mine) {
+            sending = true
+            result = LinkResult(level.id, stars, 0, improved = false, practice = false)
+        }
         try {
             val r = model.gameSolve(net, d.day, level.id, moves)
             me = r.me
@@ -290,9 +300,11 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
                 "low_balance" -> "Hold ${egoc(d.minBalanceUegoc, 0)} EGOC in this wallet to get coins. Points still count."
                 else -> null
             }
-            sending = false
-            result = LinkResult(level.id, r.stars, r.points, r.improved, false, r.me, null, coins, note, r.payout?.status == "saved")
-            if (coins != null) Haptics.success(view)
+            if (attempt == mine) {
+                sending = false
+                result = LinkResult(level.id, r.stars, r.points, r.improved, false, r.me, null, coins, note, r.payout?.status == "saved")
+                if (coins != null) Haptics.success(view)
+            }
             refreshDay()
             loadTop()
             if (coins != null) {
@@ -309,9 +321,11 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
             throw e
         } catch (e: Service.Offline) {
             model.nodeLinkPending.add(NodeLinkPending.Item(net.key, d.day, level.id, moves))
+            if (attempt != mine) return
             sending = false
             result = result?.copy(error = "No connection. Your solve is saved and is sent when the connection is back.")
         } catch (e: Exception) {
+            if (attempt != mine) return
             sending = false
             result = result?.copy(error = e.message ?: "The solve wasn't saved.")
         }
@@ -331,7 +345,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
                 val done = d.me?.levels?.keys?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()
                 val first = d.levels.indexOfFirst { it.id !in done && (local[it.id] ?: 0) == 0 }
                 idx = if (first >= 0) first else maxOf(0, d.levels.size - 1)
-                result = null
+                leaveResult()
                 loadProgress()
             }
         } catch (e: CancellationException) {
@@ -896,12 +910,11 @@ private fun ResultCard(g: NodeLinkGame, r: LinkResult, level: NodeLink.Level, la
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.stars < 3) {
                 GameButton("Try for 3 stars", Modifier.weight(1f), primary = false) {
-                    g.result = null
                     g.restart()
                 }
             }
             if (last) {
-                GameButton("Done", Modifier.weight(1f)) { g.result = null }
+                GameButton("Done", Modifier.weight(1f)) { g.leaveResult() }
             } else {
                 GameButton("Next level", Modifier.weight(1f)) { g.select(g.idx + 1) }
             }
