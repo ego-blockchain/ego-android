@@ -144,6 +144,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
     private var run by mutableStateOf<NodeLink.HopRun?>(null)
     private var net = EgoChain.TESTNET
     private var address = ""
+    private var shownFor: Pair<EgoChain, String>? = null
     private var inputs = HopInputs()
     private var target: Int? = null
     private var held: Int? = null
@@ -199,6 +200,14 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         }
     }
 
+    fun showFor(net: EgoChain, address: String): Boolean {
+        val next = net to address
+        if (shownFor == next) return false
+        shownFor = next
+        me = null
+        return true
+    }
+
     suspend fun play(earning: Boolean, address: String, net: EgoChain) {
         if (phase == Phase.STARTING) return
         if (phase == Phase.PAUSED) finishRun()
@@ -213,6 +222,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         run = null
         this.net = net
         this.address = address
+        showFor(net, address)
         var seed = Random.nextLong().toULong()
         if (seed == 0uL) seed = 1uL
         val ready = if (earning && address.isNotEmpty()) takeSpare(net, address) else null
@@ -367,7 +377,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
             try {
                 val res = f(n, a, r.run, runs)
                 if (res.payout != null || res.coins == "holding") onPaid()
-                if (attempt == mine || (n == net && a == address && res.me.earned >= (me?.earned ?: 0L))) me = res.me
+                if (shownFor == n to a && (attempt == mine || res.me.earned >= (me?.earned ?: 0L))) me = res.me
                 if (attempt != mine) return@launch
                 ranks = res.rank
                 var note: String? = if (res.paying == false) "Coins start when the game opens. This run counts for the top list." else null
@@ -437,7 +447,10 @@ fun BlockHopScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
         model.refresh()
         scope.launch { loadDay() }
     }
-    LaunchedEffect(net, state.address) { loadDay() }
+    LaunchedEffect(net, state.address) {
+        if (engine.showFor(net, state.address)) day = null
+        loadDay()
+    }
     DisposableEffect(engine) { onDispose { engine.pause() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { engine.pause() }
     LaunchedEffect(engine.phase) {

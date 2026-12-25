@@ -108,6 +108,25 @@ class LateResultTest {
     }
 
     @Test
+    fun anotherWalletOrNetworkStartsWithoutTheLastTotal() {
+        play("egot1a")
+        fall()
+        answers[0].complete(result(50, 500_000, 7))
+        assertEquals(500_000L, engine.me?.earned)
+        play("egot1a")
+        assertEquals(500_000L, engine.me?.earned)
+        engine.pause()
+        play("egot1b")
+        assertNull(engine.me)
+        answers[1].complete(result(60, 900_000, 7))
+        assertNull(engine.me)
+        engine.showFor(EgoChain.MAINNET, "egot1b")
+        fall()
+        answers[2].complete(result(70, 950_000, 7))
+        assertNull(engine.me)
+    }
+
+    @Test
     fun aLateTotalOfAnotherWalletIsNotShown() {
         play("egot1a")
         fall()
