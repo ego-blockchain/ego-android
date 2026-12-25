@@ -5,19 +5,65 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
 import com.egoblockchain.egokit.EgoChain
+import com.egoblockchain.egokit.EgoKey
+import com.egoblockchain.egokit.EgoNetwork
 import com.egoblockchain.egokit.GameChain
+import com.egoblockchain.egokit.GameWins
 import com.egoblockchain.egokit.HopInputs
 import com.egoblockchain.egokit.NodeLink
 import com.egoblockchain.egokit.Service
 import com.egoblockchain.egokit.gameView
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 suspend fun AppModel.gameChainView(): GameChain.View? {
     val address = state.value.address
     if (address.isEmpty()) return null
     val v = runCatching { perform { it.gameView(address) } }.getOrNull() ?: return null
-    return if (v.on) v else null
+    if (!v.on) return null
+    val net = EgoNetwork.current.key
+    val now = System.currentTimeMillis() / 1000
+    gameWins.change { all ->
+        val (mine, others) = all.partition { it.net == net && it.address == address }
+        others + GameWins.prune(mine, v, now)
+    }
+    return GameWins.layOver(v, gameWins.of(net, address), state.value.balance)
+}
+
+suspend fun AppModel.sendGameWins(all: Boolean = false): Boolean {
+    val key = walletKey ?: return false
+    val net = EgoNetwork.current
+    if (gameWins.of(net.key, key.address).isEmpty() || !gameWinsLock.tryLock()) return false
+    try {
+        val v = gameChainView() ?: return false
+        if (EgoNetwork.current != net || state.value.address != key.address) return false
+        val now = System.currentTimeMillis() / 1000
+        val mine = gameWins.of(net.key, key.address)
+        val me = v.dayInfo.me
+        val running = me?.held == true || me?.holdUntil != null || (state.value.balance ?: 0L) < v.dayInfo.minBalanceUegoc
+        if (!all && !GameWins.due(mine, running, now)) return false
+        val claim = GameWins.nextClaim(mine, now)
+        if (claim.isEmpty()) return false
+        gameWins.change { GameWins.mark(it, claim, now) }
+        try {
+            gameClaim(GameWins.body(claim), key)
+            return true
+        } catch (e: Exception) {
+            gameWins.change { GameWins.mark(it, claim, 0) }
+            if (e is CancellationException) throw e
+            return false
+        }
+    } finally {
+        gameWinsLock.unlock()
+    }
+}
+
+fun AppModel.sendGameWinsBeforeLeaving() {
+    viewModelScope.launch { sendGameWins(all = true) }
 }
 
 suspend fun AppModel.gameDay(net: EgoChain): NodeLink.Day {
@@ -36,12 +82,20 @@ suspend fun AppModel.gameHopTop(net: EgoChain): NodeLink.HopTop {
 }
 
 suspend fun AppModel.gameSolve(net: EgoChain, day: Int, level: Int, moves: List<Int>): NodeLink.Solve {
-    val v = gameChainView() ?: return NodeLink.solve(net, state.value.address, day, level, moves)
+    val address = state.value.address
+    val v = gameChainView()
+        ?: if (net == EgoChain.MAINNET && address.isNotEmpty()) throw Service.Offline("No connection to the Ego network.") else return NodeLink.solve(net, address, day, level, moves)
     val board = withContext(Dispatchers.Default) { NodeLink.level(net.key, day, level) }
     if (!NodeLink.replay(board, moves)) throw Service.Failure("Those moves do not connect every node")
-    val result = GameChain.solve(v, board, moves, state.value.balance)
-    gameClaim(GameChain.nodeLinkBody(day, level, moves))
-    return result
+    val saved = GameChain.solve(v, board, moves, state.value.balance, "saved")
+    val win = GameWins.Win(net.key, address, day, level, moves, saved.points, saved.stars, System.currentTimeMillis() / 1000)
+    gameWins.change { GameWins.add(win, it) }
+    if (sendGameWins()) return GameChain.solve(v, board, moves, state.value.balance)
+    viewModelScope.launch {
+        delay((GameWins.IDLE_SECONDS + 1) * 1000)
+        if (sendGameWins()) refresh()
+    }
+    return saved
 }
 
 suspend fun AppModel.gameHopStart(net: EgoChain): NodeLink.HopRun {
@@ -62,8 +116,8 @@ suspend fun AppModel.gameHopFinish(net: EgoChain, run: String, inputs: HopInputs
     return result
 }
 
-private suspend fun AppModel.gameClaim(body: String) {
-    val key = walletKey ?: throw Service.Failure("Unlock your wallet first.")
+private suspend fun AppModel.gameClaim(body: String, given: EgoKey? = null) {
+    val key = given ?: walletKey ?: throw Service.Failure("Unlock your wallet first.")
     val address = key.address
     val info = perform { it.nonce(address) }
     val tx = withContext(Dispatchers.Default) {

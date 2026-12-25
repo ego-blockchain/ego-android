@@ -96,6 +96,11 @@ import com.egoblockchain.wallet.Haptics
 import com.egoblockchain.wallet.gameDay
 import com.egoblockchain.wallet.gameSolve
 import com.egoblockchain.wallet.gameTop
+import com.egoblockchain.wallet.sendGameWins
+import com.egoblockchain.wallet.sendGameWinsBeforeLeaving
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -123,6 +128,7 @@ private data class LinkResult(
     val error: String? = null,
     val coins: Long? = null,
     val coinNote: String? = null,
+    val saved: Boolean = false,
 )
 
 private const val INTRO_KEY = "nodelink.intro.v2"
@@ -285,7 +291,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
                 else -> null
             }
             sending = false
-            result = LinkResult(level.id, r.stars, r.points, r.improved, false, r.me, null, coins, note)
+            result = LinkResult(level.id, r.stars, r.points, r.improved, false, r.me, null, coins, note, r.payout?.status == "saved")
             if (coins != null) Haptics.success(view)
             refreshDay()
             loadTop()
@@ -313,6 +319,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
 
     suspend fun load() {
         flushPending()
+        model.sendGameWins()
         try {
             val d = withContext(Dispatchers.Default) { model.gameDay(net) }
             val newDay = d.day != day?.day
@@ -390,6 +397,8 @@ fun NodeLinkScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
     val store = remember { GameStore(context) }
     val g = remember(state.network, state.address) { NodeLinkGame(model, store, view, state.network) }
     LaunchedEffect(g) { g.load() }
+    DisposableEffect(g) { onDispose { model.sendGameWinsBeforeLeaving() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { model.sendGameWinsBeforeLeaving() }
     LaunchedEffect(g) {
         while (true) {
             delay(1000)
@@ -868,9 +877,12 @@ private fun ResultCard(g: NodeLinkGame, r: LinkResult, level: NodeLink.Level, la
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Filled.AddCircle, null, tint = NL.onButton, modifier = Modifier.size(18.dp))
-                            Text("+${egoc(coins)} EGOC to your wallet", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = NL.onButton)
+                            Text("+${egoc(coins)} EGOC ${if (r.saved) "won" else "to your wallet"}", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = NL.onButton)
                         }
                     }
+                }
+                if (r.saved && coins != null && coins > 0) {
+                    Text("Sent together with your next wins, or a minute after your last one.", fontSize = 12.sp, color = NL.soft, textAlign = TextAlign.Center)
                 }
                 r.coinNote?.let { Text(it, fontSize = 12.sp, color = Brand.warning, textAlign = TextAlign.Center) }
                 r.me?.let { me ->
@@ -947,7 +959,7 @@ private fun PotCard(g: NodeLinkGame, day: NodeLink.Day) {
                 )
             }
             Text(
-                "$perEgoc points = 1 EGOC, sent after every win · max ${egoc(day.dailyCap, 0)} EGOC per wallet a day · paid from the game pool set aside from the Ecosystem",
+                "$perEgoc points = 1 EGOC, ${if (day.mode == "chain") "sent a few wins at a time" else "sent after every win"} · max ${egoc(day.dailyCap, 0)} EGOC per wallet a day · paid from the game pool set aside from the Ecosystem",
                 fontSize = 12.sp, color = NL.dim,
             )
         } else {

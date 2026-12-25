@@ -137,18 +137,19 @@ object GameChain {
         val next = NodeLink.Me(
             me.address, me.rank, total, me.streak, me.bonusPct, earned, earned,
             if (day.dailyCap > earned) day.dailyCap - earned else 0L, levels, me.history,
-            me.capUegoc, me.holdUntil, me.held, me.waitingUegoc, me.start,
+            me.capUegoc, me.holdUntil, me.held, if (pays && held) 0L else me.waitingUegoc,
+            if (pays && !held && start != null) start.copy(leftUegoc = start.leftUegoc - due) else start,
         )
         return Outcome(improved, if (pays) due else 0L, coins, next)
     }
 
-    fun solve(view: View, level: NodeLink.Level, moves: List<Int>, balance: Long?): NodeLink.Solve {
+    fun solve(view: View, level: NodeLink.Level, moves: List<Int>, balance: Long?, status: String = "sent"): NodeLink.Solve {
         val stars = NodeLink.stars(moves.size, level.par)
         val points = NodeLink.points(level, stars, view.dayInfo.me?.bonusPct ?: 0)
         val o = project(view, level.id, points, stars, moves.size, balance)
         return NodeLink.Solve(
             true, moves.size, stars, points, o.improved, o.me,
-            if (o.payout > 0) NodeLink.Granted(o.payout, "sent") else null, o.coins,
+            if (o.payout > 0) NodeLink.Granted(o.payout, status) else null, o.coins,
         )
     }
 

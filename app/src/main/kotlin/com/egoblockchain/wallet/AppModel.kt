@@ -114,6 +114,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var steppedOutAt = 0L
     private val nearby = LocalGatewayBrowser(app) { list -> viewModelScope.launch { directory.setLocal(list) } }
     val nodeLinkPending = NodeLinkPending(File(app.filesDir, "nodelink-pending.json"))
+    val gameWins = com.egoblockchain.egokit.GameWinStore(File(app.filesDir, "game-wins.json"))
+    val gameWinsLock = kotlinx.coroutines.sync.Mutex()
     internal val walletKey: EgoKey? get() = key
     val account by lazy { AccountStore(this) }
     val messenger by lazy { MessengerStore(this, account) }

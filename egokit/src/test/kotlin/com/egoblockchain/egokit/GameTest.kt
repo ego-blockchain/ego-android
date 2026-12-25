@@ -564,6 +564,51 @@ class GameChainTest {
         assertEquals(91, climb.me.points)
     }
 
+    private fun win(level: Int, at: Long, points: Int = 240, sentAt: Long = 0, day: Int = 20810) =
+        GameWins.Win("testnet", "egot1kim", day, level, listOf(0, 1, 2), points, 3, at, sentAt)
+
+    @Test
+    fun savedWinsGoOutTogether() {
+        val noon = 20810L * 86_400 + 43_200
+        assertEquals(
+            """{"game":"batch","day":20810,"wins":[{"level":0,"moves":"AAEC"},{"level":1,"moves":"AAEC"}]}""",
+            GameWins.body(listOf(win(0, 1), win(1, 2))),
+        )
+        assertFalse(GameWins.due(emptyList(), true, noon))
+        assertFalse(GameWins.due(listOf(win(0, noon)), true, noon + 5))
+        assertTrue(GameWins.due(listOf(win(0, noon)), false, noon))
+        assertTrue(GameWins.due(listOf(win(0, noon)), true, noon + 60))
+        assertTrue(GameWins.due(List(20) { win(it, noon) }, true, noon + 1))
+        assertTrue(GameWins.due(listOf(win(0, noon + 43_000)), true, noon + 43_000))
+        assertFalse(GameWins.due(listOf(win(0, noon, sentAt = noon)), true, noon + 100))
+        assertTrue(GameWins.due(listOf(win(0, noon, sentAt = noon)), true, noon + 600))
+        assertEquals(20, GameWins.nextClaim(List(25) { win(it, noon) }, noon).size)
+        val both = listOf(win(0, noon, day = 20809), win(1, noon))
+        assertEquals(listOf(20809), GameWins.nextClaim(both, noon).map { it.day })
+        assertEquals(listOf(0L, 7L), GameWins.mark(both, listOf(both[1]), 7).map { it.sentAt })
+        assertEquals(listOf(240), GameWins.add(win(0, 1, points = 200), listOf(win(0, 1))).map { it.points })
+        assertEquals(listOf(300), GameWins.add(win(0, 1, points = 300), listOf(win(0, 1))).map { it.points })
+    }
+
+    @Test
+    fun savedWinsCountOnScreenUntilTheChainHasThem() {
+        val noon = 20810L * 86_400 + 43_200
+        val v = view()
+        val wins = listOf(win(0, noon), win(1, noon, points = 100))
+        val shown = GameWins.layOver(v, wins, 500_000_000)
+        assertEquals(340, shown.dayInfo.me?.points)
+        assertEquals(3_400_000L, shown.dayInfo.me?.earned)
+        assertEquals(wins, GameWins.prune(wins, v, noon))
+        assertEquals(emptyList(), GameWins.prune(wins, shown, noon))
+        assertEquals(1, GameWins.prune(listOf(win(0, noon, day = 20809)), v, 20810L * 86_400 + 60).size)
+        assertEquals(emptyList(), GameWins.prune(listOf(win(0, noon, day = 20809)), v, noon))
+        val file = File.createTempFile("wins", ".json").apply { delete() }
+        GameWinStore(file).change { wins }
+        assertEquals(wins, GameWinStore(file).of("testnet", "egot1kim"))
+        assertEquals(emptyList(), GameWinStore(file).of("mainnet", "egot1kim"))
+        file.delete()
+    }
+
     @Test
     fun coinsOnTheChainWaitUntilTheWalletHasHeldLongEnough() {
         val waits = view(viewJSON.replace(""""levels":{},"history":[]""", """"levels":{},"history":[],"cap_uegoc":50000000,"start":null,"started":false,"held":false,"hold_until":null,"waiting_uegoc":0"""))
