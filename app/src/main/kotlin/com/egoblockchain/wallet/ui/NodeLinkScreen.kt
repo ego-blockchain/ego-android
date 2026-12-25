@@ -1035,7 +1035,7 @@ private fun HistoryCard(g: NodeLinkGame, day: NodeLink.Day) {
 internal fun holdNote(day: NodeLink.Day): String {
     val at = day.holdUntil ?: return ""
     val time = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.ENGLISH).format(java.util.Date(at * 1000))
-    return "Your wallet has to hold ${egoc(day.minBalanceUegoc, 0)} EGOC for 24 hours. Keep winning: your coins are sent $time."
+    return "Your wallet has to hold ${egoc(day.minBalanceUegoc, 0)} EGOC for 24 hours. Keep winning: your coins are sent ${if (day.mode == "chain") "with your first win after " else ""}$time."
 }
 
 @Composable

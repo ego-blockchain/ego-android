@@ -116,22 +116,28 @@ object GameChain {
         }
         val owed = me.earned
         val perEgoc = maxOf(1, day.pointsPerEgoc ?: 100).toLong()
-        val target = minOf(day.capUegoc, maxOf(0, total).toLong() * 1_000_000 / perEgoc)
+        val target = minOf(day.dailyCap, maxOf(0, total).toLong() * 1_000_000 / perEgoc)
         val left = minOf(day.leftUegoc ?: (if (day.noPot) view.poolUegoc else day.potUegoc), view.poolUegoc)
-        val due = if (target > owed) minOf(target - owed, left) else 0L
+        val held = me.held != false
+        val start = me.start
+        val more = if (target > owed) target - owed else 0L
+        val due = if (held) minOf(more + (me.waitingUegoc ?: 0L), left) else minOf(more, left, start?.leftUegoc ?: Long.MAX_VALUE)
         val rich = balance?.let { it >= day.minBalanceUegoc } ?: true
-        val pays = due >= view.minPayoutUegoc && rich
+        val pays = due >= view.minPayoutUegoc && (if (held) rich else start != null)
+        val waits = !pays && !held && start == null && rich
         val coins = when {
             pays -> null
-            owed >= day.capUegoc -> "cap_reached"
+            waits -> "holding"
+            owed >= day.dailyCap -> "cap_reached"
             left < view.minPayoutUegoc -> if (!day.noPot) "pot_empty" else if (view.poolUegoc < view.minPayoutUegoc) "pool_empty" else "day_limit"
             !rich -> "low_balance"
             else -> null
         }
-        val earned = owed + if (pays) due else 0L
+        val earned = owed + if (pays || waits) more else 0L
         val next = NodeLink.Me(
             me.address, me.rank, total, me.streak, me.bonusPct, earned, earned,
-            if (day.capUegoc > earned) day.capUegoc - earned else 0L, levels, me.history,
+            if (day.dailyCap > earned) day.dailyCap - earned else 0L, levels, me.history,
+            me.capUegoc, me.holdUntil, me.held, me.waitingUegoc, me.start,
         )
         return Outcome(improved, if (pays) due else 0L, coins, next)
     }

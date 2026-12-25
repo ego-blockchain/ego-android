@@ -565,6 +565,20 @@ class GameChainTest {
     }
 
     @Test
+    fun coinsOnTheChainWaitUntilTheWalletHasHeldLongEnough() {
+        val waits = view(viewJSON.replace(""""levels":{},"history":[]""", """"levels":{},"history":[],"cap_uegoc":50000000,"start":null,"started":false,"held":false,"hold_until":null,"waiting_uegoc":0"""))
+        val first = GameChain.hopResult(waits, 91, 500_000_000)
+        assertNull(first.payout)
+        assertEquals("holding", first.coins)
+        assertEquals(910_000L, first.me.earned)
+        assertEquals("low_balance", GameChain.hopResult(waits, 91, 0).coins)
+        val held = view(viewJSON.replace(""""levels":{},"history":[]""", """"levels":{},"history":[],"cap_uegoc":50000000,"start":null,"started":false,"held":true,"hold_until":null,"waiting_uegoc":2000000"""))
+        assertEquals(2_910_000L, GameChain.hopResult(held, 91, 500_000_000).payout?.uegoc)
+        val started = view(viewJSON.replace(""""levels":{},"history":[]""", """"levels":{},"history":[],"cap_uegoc":30000000,"start":{"cap_uegoc":30000000,"left_uegoc":70000000},"started":true,"held":false,"hold_until":null,"waiting_uegoc":0"""))
+        assertEquals(30_000_000L, GameChain.hopResult(started, 4_000, 30_000_000).payout?.uegoc)
+    }
+
+    @Test
     fun thereIsNoDailyPotOnlyTheEcosystemPool() {
         val v = view()
         assertTrue(v.dayInfo.noPot)

@@ -80,6 +80,9 @@ object NodeLink {
     data class Granted(val uegoc: Long, val status: String)
 
     @Serializable
+    data class Start(@SerialName("cap_uegoc") val capUegoc: Long, @SerialName("left_uegoc") val leftUegoc: Long)
+
+    @Serializable
     data class Me(
         val address: String,
         val rank: Int? = null,
@@ -93,6 +96,9 @@ object NodeLink {
         val history: List<Payout> = emptyList(),
         @SerialName("cap_uegoc") val capUegoc: Long? = null,
         @SerialName("hold_until") val holdUntil: Long? = null,
+        val held: Boolean? = null,
+        @SerialName("waiting_uegoc") val waitingUegoc: Long? = null,
+        val start: Start? = null,
     ) {
         val earned: Long get() = earnedUegoc ?: estUegoc
     }
