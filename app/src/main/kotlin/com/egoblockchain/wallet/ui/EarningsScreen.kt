@@ -23,6 +23,8 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.egoblockchain.egokit.EarningsData
 import com.egoblockchain.egokit.EgoNetwork
 import com.egoblockchain.egokit.NodeEarnings
+import com.egoblockchain.egokit.NodeWatch
 import com.egoblockchain.egokit.RewardsSummary
 import com.egoblockchain.wallet.AppModel
 import kotlinx.coroutines.async
@@ -103,6 +106,7 @@ fun EarningsScreen(model: AppModel, onBack: () -> Unit) {
     var chain by remember { mutableStateOf<RewardsSummary?>(null) }
     var chainProblem by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
+    var watch by remember { mutableStateOf<NodeWatch.Summary?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
 
     LaunchedEffect(Unit) {
@@ -110,6 +114,7 @@ fun EarningsScreen(model: AppModel, onBack: () -> Unit) {
             coroutineScope {
                 val lookup = async { model.myNodeEarnings() }
                 val paid = async { runCatching { model.rewards() } }
+                val status = async { runCatching { model.nodeStatus() }.getOrNull() }
                 when (val l = lookup.await()) {
                     is AppModel.NodeLookup.Found -> {
                         node = l.node
@@ -127,6 +132,7 @@ fun EarningsScreen(model: AppModel, onBack: () -> Unit) {
                     chainProblem = null
                 }.onFailure { chainProblem = model.message(it) }
                 loaded = true
+                status.await()?.let { watch = it }
             }
             delay(30_000)
         }
@@ -144,6 +150,7 @@ fun EarningsScreen(model: AppModel, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         BackTitle("Earnings", onBack)
+        watch?.takeIf { it.known }?.let { ComputerCard(model, it, node != null) }
         val n = node
         if (n != null) {
             val offset = n.now - fetchedAt
@@ -161,7 +168,7 @@ fun EarningsScreen(model: AppModel, onBack: () -> Unit) {
             NodeStatus(n, nodeNow, fetchedAt)
         } else if (loaded) {
             EgoCard {
-                SectionLabel("Your computer")
+                SectionLabel("Live numbers")
                 Text(
                     if (nodeNote == null) "No Ego Desktop using this wallet is serving phones right now." else "Your Ego Desktop didn't answer.",
                     color = Brand.text, fontWeight = FontWeight.SemiBold,
@@ -192,6 +199,42 @@ fun EarningsScreen(model: AppModel, onBack: () -> Unit) {
             Text("Confirmed reward transactions on the chain, the same ones Ego Desktop adds up for All time.", color = Brand.muted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ComputerCard(model: AppModel, w: NodeWatch.Summary, answered: Boolean) {
+    val owner = remember { model.state.value.address }
+    var alert by remember { mutableStateOf(model.alerts.nodeAlertOn(owner)) }
+    val quiet = w.quietFor
+    val nowSecs = System.currentTimeMillis() / 1000
+    EgoCard {
+        SectionLabel("Your computer")
+        when {
+            answered || w.online -> StatusLine("Status", "Online", Brand.mint)
+            quiet == null -> StatusLine("Status", "Not heard from", Brand.muted)
+            w.verdict == NodeWatch.Verdict.OFFLINE -> StatusLine("Status", "Offline, last seen ${relativeTime(nowSecs - quiet)}", Brand.danger)
+            else -> StatusLine("Status", "Last seen ${relativeTime(nowSecs - quiet)}", Brand.warning)
+        }
+        w.version?.let { StatusLine("Version", it, Brand.text) }
+        StatusLine("Blocks made, last 24 hours", "${w.blocks24h}", Brand.text)
+        StatusLine("Blocks made, last 7 days", "${w.blocks7d}", Brand.text)
+        val height = w.lastBlockHeight
+        val ago = w.lastBlockAgo
+        if (height != null && ago != null) StatusLine("Last block", "#$height, ${relativeTime(nowSecs - ago)}", Brand.muted)
+        HorizontalDivider(color = Brand.line)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Alert me when it goes offline", color = Brand.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Switch(
+                alert,
+                {
+                    alert = it
+                    model.alerts.setNodeAlert(owner, it)
+                },
+                colors = SwitchDefaults.colors(checkedTrackColor = Brand.lime, checkedThumbColor = Brand.ink),
+            )
+        }
+        Text("Your computer makes the blocks. This phone checks on it about every 15 minutes, and alerts after 30 minutes without a sign of it.", color = Brand.muted, fontSize = 12.sp)
     }
 }
 

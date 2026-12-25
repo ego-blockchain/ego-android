@@ -33,9 +33,11 @@ import com.egoblockchain.egokit.GatewayDirectory
 import com.egoblockchain.egokit.HistoryItem
 import com.egoblockchain.egokit.MailAlerts
 import com.egoblockchain.egokit.Outbox
+import com.egoblockchain.egokit.NodeWatch
 import com.egoblockchain.egokit.PaymentAlerts
 import com.egoblockchain.egokit.QueuedPayment
 import com.egoblockchain.egokit.SecureBytes
+import com.egoblockchain.egokit.askNodeStatus
 import com.egoblockchain.egokit.credits
 import com.egoblockchain.egokit.daoProposal
 import com.egoblockchain.egokit.egoJson
@@ -164,6 +166,21 @@ class AlertStore(private val context: Context) {
         prefs.edit().putString("tx.$owner", egoJson.encodeToString(PaymentAlerts.Book.serializer(), book)).apply()
     }
 
+    fun nodeAlertOn(owner: String): Boolean = prefs.getBoolean("node.alert.$owner", true)
+
+    fun setNodeAlert(owner: String, on: Boolean) {
+        prefs.edit().putBoolean("node.alert.$owner", on).apply()
+    }
+
+    @Synchronized
+    fun noteNode(owner: String, summary: NodeWatch.Summary): NodeWatch.Book? {
+        val book = prefs.getString("node.book.$owner", null)
+            ?.let { runCatching { egoJson.decodeFromString(NodeWatch.Book.serializer(), it) }.getOrNull() } ?: NodeWatch.Book()
+        val (next, alert) = NodeWatch.note(book, summary, System.currentTimeMillis() / 1000)
+        if (next != book) prefs.edit().putString("node.book.$owner", egoJson.encodeToString(NodeWatch.Book.serializer(), next)).apply()
+        return if (alert && nodeAlertOn(owner)) next else null
+    }
+
     fun cursors(owner: String): Map<String, Long> =
         prefs.getString("peek.$owner", null)?.let { runCatching { egoJson.decodeFromString(longs, it) }.getOrNull() } ?: emptyMap()
 
@@ -240,6 +257,7 @@ class AlertCheck(private val context: Context) {
         val names = AlertStore.names(dir)
         runCatching { client.history(owner, 50) }.getOrNull()?.let { notePayments(context, store, it, owner, names) }
         checkMailbox(directory, client, owner)
+        checkNode(directory, client, owner)
         val alerts = reveals(client, owner) + storage(client, owner, dir)
         val seen = store.seen()
         for ((id, title, body) in alerts) {
@@ -247,6 +265,18 @@ class AlertCheck(private val context: Context) {
             Notify.post(context, id, title, body)
         }
         store.saveSeen(seen)
+    }
+
+    private suspend fun checkNode(directory: GatewayDirectory, first: GatewayClient, owner: String) {
+        if (!store.nodeAlertOn(owner)) return
+        val clients = mutableListOf(first)
+        for (entry in runCatching { directory.known() }.getOrDefault(emptyList())) {
+            val g = entry.announcement.gateway
+            if (clients.size < NodeWatch.SOURCES && clients.none { it.gateway.endpoint == g.endpoint }) clients.add(GatewayClient(g, 8))
+        }
+        val summary = askNodeStatus(clients, owner) ?: return
+        val down = store.noteNode(owner, summary) ?: return
+        postNodeOffline(context, down)
     }
 
     private suspend fun checkMailbox(directory: GatewayDirectory, first: GatewayClient, owner: String) {
@@ -337,6 +367,14 @@ class AlertCheck(private val context: Context) {
     }
 
     companion object {
+        fun postNodeOffline(context: Context, book: NodeWatch.Book) {
+            val at = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(book.lastOnline * 1000))
+            Notify.post(
+                context, "node/offline", "Your computer is offline",
+                "Ego Desktop was last heard from on $at. It makes no blocks and earns nothing until it is back online.",
+            )
+        }
+
         fun notePayments(context: Context, store: AlertStore, items: List<HistoryItem>, owner: String, names: Map<String, String>) {
             val (book, alerts) = PaymentAlerts.note(items, owner, store.paymentBook(owner)) { a -> names[a]?.takeIf { it.isNotBlank() } ?: AlertStore.shortAddress(a) }
             store.savePaymentBook(owner, book)

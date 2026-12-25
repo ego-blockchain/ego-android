@@ -427,6 +427,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return problem?.let { NodeLookup.Unreachable(it) } ?: NodeLookup.NotFound
     }
 
+    suspend fun nodeStatus(): com.egoblockchain.egokit.NodeWatch.Summary? {
+        val address = _state.value.address
+        if (address.isEmpty()) return null
+        val summary = com.egoblockchain.egokit.askNodeStatus(gatewayCandidates(), address) ?: return null
+        if (address == _state.value.address) alerts.noteNode(address, summary)
+        return summary
+    }
+
     suspend fun rewards(): com.egoblockchain.egokit.RewardsSummary {
         val address = _state.value.address
         return perform { it.rewards(address) }
