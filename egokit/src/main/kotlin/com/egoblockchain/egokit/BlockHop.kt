@@ -26,6 +26,15 @@ class BlockHop(seed: ULong) {
         private const val DRIFT = 0.9591894571091382
         private const val FOLLOW = 10.0 / 120.0
 
+        fun fallOf(y: Double, floor: Double, landed: Double): Fall {
+            val missed = y < landed - BALL_RADIUS - 60
+            return when {
+                y >= floor - BALL_RADIUS -> Fall.MISSED
+                missed -> Fall.MISSED_INTO_LINE
+                else -> Fall.LINE
+            }
+        }
+
         fun metres(climbed: Double): Int = if (climbed <= 0) 0 else floor(climbed / UNITS_PER_METRE).toInt()
 
         fun difficulty(height: Double): Double = minOf(1.0, maxOf(0.0, height) / 6_000)
@@ -119,6 +128,10 @@ class BlockHop(seed: ULong) {
     }
 
     val metres: Int get() = metres(landed - start)
+
+    enum class Fall { LINE, MISSED_INTO_LINE, MISSED }
+
+    val fall: Fall get() = fallOf(y, floor, landed)
 
     fun tick(target: Int?): List<Event> {
         if (!alive) return emptyList()

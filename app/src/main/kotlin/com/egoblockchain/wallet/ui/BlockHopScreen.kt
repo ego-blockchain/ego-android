@@ -1,5 +1,7 @@
 package com.egoblockchain.wallet.ui
 
+import com.egoblockchain.egokit.GameChain
+import android.os.SystemClock
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.View
@@ -156,7 +158,38 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
     var starter: suspend (EgoChain, String) -> NodeLink.HopRun = { n, a -> NodeLink.hopStart(n, a) }
     var finisher: suspend (EgoChain, String, String, HopInputs) -> NodeLink.HopResult = { n, a, r, i -> NodeLink.hopFinish(n, a, r, i) }
 
+    private class Spare(val run: NodeLink.HopRun, val net: EgoChain, val address: String, val at: Long)
+
+    private var spare: Spare? = null
+    private var fetchingSpare = false
+    private var lastRun: String? = null
+
     val earning: Boolean get() = run != null
+
+    private fun takeSpare(net: EgoChain, address: String): NodeLink.HopRun? {
+        val s = spare ?: return null
+        spare = null
+        if (s.net != net || s.address != address || s.run.seedValue == null) return null
+        return s.run.takeIf { GameChain.spareUsable(it.run, lastRun, SystemClock.elapsedRealtime() - s.at) }
+    }
+
+    private fun fetchSpare() {
+        if (fetchingSpare || address.isEmpty()) return
+        fetchingSpare = true
+        val n = net
+        val a = address
+        val f = starter
+        scope.launch {
+            try {
+                spare = Spare(f(n, a), n, a, SystemClock.elapsedRealtime())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+            } finally {
+                fetchingSpare = false
+            }
+        }
+    }
 
     suspend fun play(earning: Boolean, address: String, net: EgoChain) {
         if (phase == Phase.STARTING) return
@@ -171,7 +204,12 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         this.address = address
         var seed = Random.nextLong().toULong()
         if (seed == 0uL) seed = 1uL
-        if (earning && address.isNotEmpty()) {
+        val ready = if (earning && address.isNotEmpty()) takeSpare(net, address) else null
+        if (ready != null) {
+            seed = ready.seedValue ?: seed
+            run = ready
+            paying = ready.paying ?: true
+        } else if (earning && address.isNotEmpty()) {
             try {
                 val r = starter(net, address)
                 val s = r.seedValue
@@ -199,6 +237,9 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         pending = 0.0
         phase = Phase.PLAYING
         frame += 1
+        lastRun = run?.run
+        val current = run
+        if (earning && (current == null || GameChain.heightOfRun(current.run) == null)) fetchSpare()
     }
 
     fun steer(finger: Double?) {
@@ -286,6 +327,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         val a = address
         val f = finisher
         coins = Coins.Sending
+        if (GameChain.heightOfRun(r.run) != null) fetchSpare()
         scope.launch {
             try {
                 val res = f(n, a, r.run, runs)
@@ -474,7 +516,11 @@ fun BlockHopScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
                             when (engine.death) {
                                 BlockHop.Death.SPIKES -> "Smashed on spikes"
                                 BlockHop.Death.BAR -> "Smashed on a bar"
-                                else -> "The red line got you"
+                                else -> when (engine.game.fall) {
+                                    BlockHop.Fall.LINE -> "The red line caught up with you"
+                                    BlockHop.Fall.MISSED_INTO_LINE -> "Missed a block and fell into the red line"
+                                    BlockHop.Fall.MISSED -> "Missed a block and fell"
+                                }
                             },
                             fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = NL.coral, textAlign = TextAlign.Center,
                         )

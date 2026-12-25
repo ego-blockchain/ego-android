@@ -13,6 +13,22 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BlockHopTest {
+    @Test
+    fun aFallSaysHowItHappened() {
+        assertEquals(BlockHop.Fall.LINE, BlockHop.fallOf(y = 88.0, floor = 100.0, landed = 150.0))
+        assertEquals(BlockHop.Fall.MISSED_INTO_LINE, BlockHop.fallOf(y = 88.0, floor = 100.0, landed = 160.0))
+        assertEquals(BlockHop.Fall.MISSED, BlockHop.fallOf(y = 88.0, floor = 0.0, landed = 410.0))
+    }
+
+    @Test
+    fun aSpareRunIsUsedOnlyWhileFreshAndNeverTwice() {
+        assertTrue(GameChain.spareUsable("ab12", "cd34", 3_599_000))
+        assertFalse(GameChain.spareUsable("ab12", "cd34", 3_600_000))
+        assertTrue(GameChain.spareUsable("chain:9:5", "chain:8:4", 119_000))
+        assertFalse(GameChain.spareUsable("chain:9:5", "chain:8:4", 120_000))
+        assertFalse(GameChain.spareUsable("chain:9:5", "chain:9:5", 1_000))
+    }
+
     private fun world(seed: ULong, top: Double = 20_000.0): BlockHop = BlockHop(seed).also { it.generate(top) }
 
     companion object {

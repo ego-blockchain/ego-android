@@ -45,6 +45,9 @@ object GameChain {
         return parts[1].toLongOrNull()
     }
 
+    fun spareUsable(spare: String, lastRun: String?, ageMs: Long): Boolean =
+        spare != lastRun && ageMs in 0 until (if (heightOfRun(spare) != null) 120_000L else 3_600_000L)
+
     fun seedOfRun(run: String): ULong? {
         val parts = run.split(":")
         if (parts.size != 3 || parts[0] != "chain") return null
