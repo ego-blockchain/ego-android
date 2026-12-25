@@ -101,7 +101,6 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         "buy" -> { BuyScreen(model, state) { page = null }; return }
         "presale" -> { PresaleScreen(model) { page = null }; return }
         "earnings" -> { EarningsScreen(model) { page = null }; return }
-        "coverage" -> { CoverageScreen(model) { page = null }; return }
         "shielded" -> { ShieldedScreen(model, state) { page = null }; return }
         else -> page?.takeIf { it.startsWith("coin:") }?.let { p -> CoinScreen(model, p.removePrefix("coin:")) { page = null }; return }
     }
@@ -115,7 +114,6 @@ fun WalletScreen(model: AppModel, state: AppModel.State) {
         if (state.queued.isNotEmpty()) item { QueuedPaymentsCard(model, state) }
         state.error?.let { item { ProblemBanner(it) } }
         item { EarningsCard(model) { page = "earnings" } }
-        item { CoverageCard(model) { page = "coverage" } }
         item { if (EgoNetwork.current == EgoChain.MAINNET) BuyCard { page = "buy" } else PresaleCard { page = "presale" } }
         item { EgusdCard(model, state) }
         item { ShieldedCard(model) { page = "shielded" } }
