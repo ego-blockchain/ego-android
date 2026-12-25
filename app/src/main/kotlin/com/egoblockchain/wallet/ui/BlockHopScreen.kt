@@ -366,7 +366,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         scope.launch {
             try {
                 val res = f(n, a, r.run, runs)
-                if (res.payout != null) onPaid()
+                if (res.payout != null || res.coins == "holding") onPaid()
                 if (attempt == mine || (n == net && a == address && res.me.earned >= (me?.earned ?: 0L))) me = res.me
                 if (attempt != mine) return@launch
                 ranks = res.rank
