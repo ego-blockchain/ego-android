@@ -162,15 +162,23 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
 
     private var spare: Spare? = null
     private var fetchingSpare = false
-    private var lastRun: String? = null
+    private class Last(val run: String, val net: EgoChain, val address: String)
+
+    private var lastRun: Last? = null
+    private var attempt = 0
+    var waitingForBlock by mutableStateOf(false)
+        private set
 
     val earning: Boolean get() = run != null
+
+    private fun lastRun(net: EgoChain, address: String): String? =
+        lastRun?.takeIf { it.net == net && it.address == address }?.run
 
     private fun takeSpare(net: EgoChain, address: String): NodeLink.HopRun? {
         val s = spare ?: return null
         spare = null
         if (s.net != net || s.address != address || s.run.seedValue == null) return null
-        return s.run.takeIf { GameChain.spareUsable(it.run, lastRun, SystemClock.elapsedRealtime() - s.at) }
+        return s.run.takeIf { GameChain.spareUsable(it.run, lastRun(net, address), SystemClock.elapsedRealtime() - s.at) }
     }
 
     private fun fetchSpare() {
@@ -195,6 +203,9 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         if (phase == Phase.STARTING) return
         if (phase == Phase.PAUSED) finishRun()
         phase = Phase.STARTING
+        attempt += 1
+        val mine = attempt
+        waitingForBlock = false
         coins = null
         practiceNote = null
         ranks = null
@@ -211,17 +222,33 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
             paying = ready.paying ?: true
         } else if (earning && address.isNotEmpty()) {
             try {
-                val r = starter(net, address)
-                val s = r.seedValue
-                if (s != null) {
+                val r = GameChain.nextRun(
+                    lastRun(net, address),
+                    pause = {
+                        if (attempt != mine) throw CancellationException()
+                        waitingForBlock = true
+                        delay(1_000)
+                        if (attempt != mine) throw CancellationException()
+                    },
+                    fetch = { starter(net, address) },
+                )
+                if (attempt != mine) return
+                val s = r?.seedValue
+                if (r != null && s != null) {
                     seed = s
                     run = r
                     paying = r.paying ?: true
+                } else if (r == null) {
+                    practiceNote = "the network has no new block yet. Try again in a moment."
                 }
             } catch (e: CancellationException) {
-                phase = Phase.READY
+                if (attempt == mine) {
+                    waitingForBlock = false
+                    phase = Phase.READY
+                }
                 throw e
             } catch (e: Exception) {
+                if (attempt != mine) return
                 val why = e.message ?: "The game server didn't answer."
                 practiceNote = if (why == "Not found") "the game server doesn't run Block Hop yet." else why
             }
@@ -237,8 +264,9 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         pending = 0.0
         phase = Phase.PLAYING
         frame += 1
-        lastRun = run?.run
+        waitingForBlock = false
         val current = run
+        if (current != null) lastRun = Last(current.run, net, address)
         if (earning && (current == null || GameChain.heightOfRun(current.run) == null)) fetchSpare()
     }
 
@@ -261,6 +289,12 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
     }
 
     fun pause() {
+        if (phase == Phase.STARTING) {
+            attempt += 1
+            waitingForBlock = false
+            phase = Phase.READY
+            return
+        }
         if (phase != Phase.PLAYING) return
         steer(null)
         phase = Phase.PAUSED
@@ -500,7 +534,7 @@ fun BlockHopScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
                     }
                     HopEngine.Phase.STARTING -> HopCard {
                         CircularProgressIndicator(color = NL.lime)
-                        Text("Starting…", color = NL.soft)
+                        Text(if (engine.waitingForBlock) "Waiting for the next block…" else "Starting…", color = NL.soft)
                     }
                     HopEngine.Phase.PAUSED -> HopCard {
                         Text("Paused", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Brand.text)

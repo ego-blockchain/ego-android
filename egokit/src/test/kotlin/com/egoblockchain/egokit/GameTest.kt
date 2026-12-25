@@ -29,6 +29,35 @@ class BlockHopTest {
         assertFalse(GameChain.spareUsable("chain:9:5", "chain:9:5", 1_000))
     }
 
+    @Test
+    fun aChainRunStartsFromALaterBlockThanTheLastOne() {
+        assertTrue(GameChain.follows("chain:9:5", null))
+        assertFalse(GameChain.follows("chain:9:5", "chain:9:5"))
+        assertFalse(GameChain.follows("chain:8:4", "chain:9:5"))
+        assertTrue(GameChain.follows("chain:10:7", "chain:9:5"))
+        assertTrue(GameChain.follows("chain:9:5", "ab12"))
+        assertFalse(GameChain.follows("ab12", "ab12"))
+        assertFalse(GameChain.spareUsable("chain:8:4", "chain:9:5", 1_000))
+    }
+
+    @Test
+    fun theNextRunWaitsForANewBlockAndGivesUpWithoutOne() = kotlinx.coroutines.runBlocking {
+        val heights = ArrayDeque(listOf(9L, 9L, 10L))
+        var pauses = 0
+        val run = GameChain.nextRun("chain:9:5", pause = { pauses += 1 }) {
+            NodeLink.HopRun(GameChain.run(heights.removeFirst(), 7uL), "7", true)
+        }
+        assertEquals("chain:10:7", run?.run)
+        assertEquals(2, pauses)
+        var asked = 0
+        val none = GameChain.nextRun("chain:9:5", pause = {}) {
+            asked += 1
+            NodeLink.HopRun("chain:9:5", "5", true)
+        }
+        assertNull(none)
+        assertEquals(15, asked)
+    }
+
     private fun world(seed: ULong, top: Double = 20_000.0): BlockHop = BlockHop(seed).also { it.generate(top) }
 
     companion object {

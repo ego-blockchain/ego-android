@@ -46,7 +46,28 @@ object GameChain {
     }
 
     fun spareUsable(spare: String, lastRun: String?, ageMs: Long): Boolean =
-        spare != lastRun && ageMs in 0 until (if (heightOfRun(spare) != null) 120_000L else 3_600_000L)
+        follows(spare, lastRun) && ageMs in 0 until (if (heightOfRun(spare) != null) 120_000L else 3_600_000L)
+
+    fun follows(run: String, lastRun: String?): Boolean {
+        if (lastRun == null) return true
+        val from = heightOfRun(run)
+        val last = heightOfRun(lastRun)
+        return if (from != null && last != null) from > last else run != lastRun
+    }
+
+    suspend fun nextRun(
+        lastRun: String?,
+        tries: Int = 15,
+        pause: suspend () -> Unit,
+        fetch: suspend () -> NodeLink.HopRun,
+    ): NodeLink.HopRun? {
+        repeat(tries) { i ->
+            if (i > 0) pause()
+            val run = fetch()
+            if (follows(run.run, lastRun)) return run
+        }
+        return null
+    }
 
     fun seedOfRun(run: String): ULong? {
         val parts = run.split(":")
