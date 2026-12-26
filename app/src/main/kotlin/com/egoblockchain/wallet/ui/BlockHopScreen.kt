@@ -745,7 +745,7 @@ private fun CoinsLine(engine: HopEngine) {
                 Text(c.note ?: "This run earned no coins.", fontSize = 13.sp, color = NL.soft, textAlign = TextAlign.Center)
             }
         }
-        is HopEngine.Coins.Failed -> Text("The game server didn't take the run: ${c.why}", fontSize = 13.sp, color = Brand.warning, textAlign = TextAlign.Center)
+        is HopEngine.Coins.Failed -> Text("The run wasn't counted: ${c.why}", fontSize = 13.sp, color = Brand.warning, textAlign = TextAlign.Center)
         HopEngine.Coins.Practice -> if (GAME_EARNING) {
             Text(
                 engine.practiceNote?.let { "Practice run, no coins: $it" } ?: "Practice run, no coins.",

@@ -478,7 +478,7 @@ fun NodeLinkScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("The game server can't be reached right now.", color = NL.soft, textAlign = TextAlign.Center)
+                        Text("The game can't be reached right now.", color = NL.soft, textAlign = TextAlign.Center)
                         Text(problem, fontSize = 12.sp, color = NL.dim, textAlign = TextAlign.Center)
                         val scope = androidx.compose.runtime.rememberCoroutineScope()
                         GameButton("Try again") { scope.launch { g.load() } }
