@@ -2,6 +2,7 @@ package com.egoblockchain.wallet
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
 import com.egoblockchain.egokit.EgoChain
@@ -9,6 +10,8 @@ import com.egoblockchain.egokit.EgoKey
 import com.egoblockchain.egokit.EgoNetwork
 import com.egoblockchain.egokit.GameChain
 import com.egoblockchain.egokit.GameWins
+import com.egoblockchain.egokit.GatewayClient
+import com.egoblockchain.egokit.GatewayError
 import com.egoblockchain.egokit.HopInputs
 import com.egoblockchain.egokit.NodeLink
 import com.egoblockchain.egokit.Service
@@ -20,10 +23,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Volatile
+private var noChainUntil = 0L
+
+private suspend fun AppModel.testnetGameView(address: String): GameChain.View? {
+    if (state.value.gatewayHost == null || SystemClock.elapsedRealtime() < noChainUntil) return null
+    try {
+        return GatewayClient(gateway().gateway, 4).gameView(address)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: GatewayError.Rpc) {
+        noChainUntil = SystemClock.elapsedRealtime() + if (e.code == AppModel.NOT_HERE) 600_000 else 60_000
+    } catch (e: Exception) {
+        noChainUntil = SystemClock.elapsedRealtime() + 60_000
+    }
+    return null
+}
+
 suspend fun AppModel.gameChainView(): GameChain.View? {
     val address = state.value.address
     if (address.isEmpty()) return null
-    val v = runCatching { perform { it.gameView(address) } }.getOrNull() ?: return null
+    val found = if (EgoNetwork.current == EgoChain.TESTNET) testnetGameView(address) else runCatching { perform { it.gameView(address) } }.getOrNull()
+    val v = found ?: return null
     if (!v.on) return null
     val net = EgoNetwork.current.key
     val now = System.currentTimeMillis() / 1000

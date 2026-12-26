@@ -659,6 +659,20 @@ class GameChainTest {
     }
 
     @Test
+    fun theBoardIsReadyBeforeAnyServerAnswers() {
+        for (net in EgoChain.entries) {
+            val d = NodeLink.Day.starting(net, 1_798_300_000)
+            assertEquals(20_813, d.day)
+            assertEquals(1_798_329_600L, d.endsAt)
+            assertTrue(d.open)
+            assertNull(d.me)
+            val ready = d.reaching(23)
+            assertEquals(23 + NodeLink.LEVELS_AHEAD, ready.levels.size)
+            assertEquals(NodeLink.level(net.key, 20_813, 23), ready.levels[23])
+        }
+    }
+
+    @Test
     fun theDailyLimitForAllPlayersStopsCoinsUntilTomorrow() {
         val v = view()
         assertEquals(100_000_000_000L, v.dayInfo.ceilingUegoc)

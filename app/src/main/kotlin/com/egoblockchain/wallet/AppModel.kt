@@ -360,6 +360,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         _state.value = State(phase = Phase.ONBOARDING, network = EgoNetwork.current)
     }
 
+    internal suspend fun gateway(): GatewayClient = directory.client()
+
     internal suspend fun <T> perform(work: suspend (GatewayClient) -> T): T {
         val client = directory.client()
         _state.update { it.copy(gatewayHost = hostOf(client.gateway.endpoint)) }

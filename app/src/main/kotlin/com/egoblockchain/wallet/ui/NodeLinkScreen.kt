@@ -152,6 +152,9 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
     var lastReload = 0L
     private var online = 0
     private var attempt = 0
+    private var touched = false
+    var fresh = false
+        private set
     var reached by mutableIntStateOf(0)
 
     val paying: Boolean get() = GAME_EARNING && day?.open == true
@@ -201,7 +204,10 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
     }
 
     private suspend fun dayWithLevels(): NodeLink.Day {
-        val got = withContext(Dispatchers.Default) { model.gameDay(net) }
+        return withLevels(withContext(Dispatchers.Default) { model.gameDay(net) })
+    }
+
+    private suspend fun withLevels(got: NodeLink.Day): NodeLink.Day {
         noteReached(got.me, got.day)
         val level = reached
         val last = day
@@ -245,6 +251,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         val d = day ?: return
         if (i !in d.levels.indices || !unlocked(i)) return
         leaveResult()
+        touched = true
         idx = i
         loadProgress()
     }
@@ -252,6 +259,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
     fun tap(i: Int) {
         val l = level ?: return
         if (result != null || solved || i !in progress.turns.indices) return
+        touched = true
         val turns = progress.turns.toMutableList()
         turns[i] += 1
         progress = LinkProgress(turns, progress.moves + i)
@@ -349,21 +357,29 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         }
     }
 
+    private fun show(d: NodeLink.Day) {
+        val newDay = d.day != day?.day
+        day = d
+        me = d.me
+        problem = null
+        local = readLocal(d.day)
+        if (newDay || (!fresh && !touched)) {
+            idx = minOf(reached, d.levels.size - 1).coerceAtLeast(0)
+            leaveResult()
+            loadProgress()
+        }
+    }
+
     suspend fun load() {
+        if (day == null) {
+            val d = withLevels(withContext(Dispatchers.Default) { NodeLink.Day.starting(net, System.currentTimeMillis() / 1000) })
+            if (day == null) show(d)
+        }
         flushPending()
         model.sendGameWins()
         try {
-            val d = dayWithLevels()
-            val newDay = d.day != day?.day
-            day = d
-            me = d.me
-            problem = null
-            local = readLocal(d.day)
-            if (newDay) {
-                idx = minOf(reached, d.levels.size - 1).coerceAtLeast(0)
-                leaveResult()
-                loadProgress()
-            }
+            show(dayWithLevels())
+            fresh = true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -443,8 +459,12 @@ fun NodeLinkScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
     LaunchedEffect(g) {
         while (true) {
             delay(60_000)
-            g.loadTop()
-            g.flushPending()
+            if (g.fresh) {
+                g.loadTop()
+                g.flushPending()
+            } else {
+                g.load()
+            }
         }
     }
     GameBackdrop {

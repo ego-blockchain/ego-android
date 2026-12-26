@@ -182,11 +182,13 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         return s.run.takeIf { GameChain.spareUsable(it.run, lastRun(net, address), SystemClock.elapsedRealtime() - s.at) }
     }
 
-    private fun fetchSpare() {
-        if (fetchingSpare || address.isEmpty()) return
+    fun prepare(net: EgoChain, address: String) {
+        if (phase == Phase.READY && spare == null) fetchSpare(net, address)
+    }
+
+    private fun fetchSpare(n: EgoChain, a: String) {
+        if (fetchingSpare || a.isEmpty()) return
         fetchingSpare = true
-        val n = net
-        val a = address
         val f = starter
         scope.launch {
             try {
@@ -277,7 +279,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         waitingForBlock = false
         val current = run
         if (current != null) lastRun = Last(current.run, net, address)
-        if (earning && (current == null || GameChain.heightOfRun(current.run) == null)) fetchSpare()
+        if (earning && (current == null || GameChain.heightOfRun(current.run) == null)) fetchSpare(net, address)
     }
 
     fun steer(finger: Double?) {
@@ -449,6 +451,7 @@ fun BlockHopScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
     }
     LaunchedEffect(net, state.address) {
         if (engine.showFor(net, state.address)) day = null
+        if (GAME_EARNING) engine.prepare(net, state.address)
         loadDay()
     }
     DisposableEffect(engine) { onDispose { engine.pause() } }

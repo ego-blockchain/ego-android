@@ -144,6 +144,17 @@ object NodeLink {
             val have = if (same) last!!.levels else levels
             return copy(givenLevels = have + (have.size until need).map { level(net, day, it) })
         }
+
+        companion object {
+            fun starting(net: EgoChain, now: Long): Day {
+                val day = now / 86_400
+                return Day(
+                    net = net.key, open = true, day = day.toInt(), endsAt = (day + 1) * 86_400,
+                    potUegoc = 0, capUegoc = 50_000_000, minBalanceUegoc = 100_000_000, players = 0, totalPoints = 0,
+                    pointsPerEgoc = 100, levelRules = LEVEL_RULES, levelCount = LEVELS_AHEAD,
+                )
+            }
+        }
     }
 
     @Serializable
