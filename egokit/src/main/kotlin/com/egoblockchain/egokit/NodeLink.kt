@@ -101,6 +101,7 @@ object NodeLink {
         val held: Boolean? = null,
         @SerialName("waiting_uegoc") val waitingUegoc: Long? = null,
         val start: Start? = null,
+        val reached: Int? = null,
     ) {
         val earned: Long get() = earnedUegoc ?: estUegoc
     }
@@ -364,7 +365,7 @@ object NodeLink {
         val today = me?.levels?.keys?.mapNotNull { it.toIntOrNull() } ?: emptyList()
         val paid = me?.history?.filter { !it.isHop }?.mapNotNull { it.level } ?: emptyList()
         val next = ((today + paid).maxOrNull() ?: -1) + 1
-        return maxOf(stored, next).coerceIn(0, MAX_LEVELS - 1)
+        return maxOf(stored, next, me?.reached ?: 0).coerceIn(0, MAX_LEVELS - 1)
     }
 
     suspend fun day(net: EgoChain, address: String): Day {

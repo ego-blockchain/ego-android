@@ -139,6 +139,7 @@ object GameChain {
             if (day.dailyCap > earned) day.dailyCap - earned else 0L, levels, me.history,
             me.capUegoc, me.holdUntil, me.held, if (pays && held) 0L else me.waitingUegoc,
             if (pays && !held && start != null) start.copy(leftUegoc = start.leftUegoc - due) else start,
+            me.reached,
         )
         return Outcome(improved, if (pays) due else 0L, coins, next)
     }

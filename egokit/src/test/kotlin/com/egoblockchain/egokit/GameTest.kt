@@ -484,6 +484,7 @@ class NodeLinkTest {
         )
         assertEquals(7, NodeLink.reached(me, 0))
         assertEquals(12, NodeLink.reached(me, 12))
+        assertEquals(20, NodeLink.reached(me.copy(reached = 20), 12))
         assertEquals(4, NodeLink.reached(null, 4))
         assertEquals(0, NodeLink.reached(null, 0))
         assertEquals(NodeLink.MAX_LEVELS - 1, NodeLink.reached(null, 9_000))
