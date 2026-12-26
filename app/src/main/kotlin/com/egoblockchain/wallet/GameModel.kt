@@ -14,6 +14,7 @@ import com.egoblockchain.egokit.GatewayClient
 import com.egoblockchain.egokit.GatewayError
 import com.egoblockchain.egokit.HopInputs
 import com.egoblockchain.egokit.NodeLink
+import com.egoblockchain.egokit.SaveStore
 import com.egoblockchain.egokit.Service
 import com.egoblockchain.egokit.gameView
 import androidx.lifecycle.viewModelScope
@@ -161,15 +162,16 @@ private suspend fun AppModel.gameClaim(body: String, given: EgoKey? = null) {
     perform { it.submit(tx) }
 }
 
-class GameStore(context: Context) {
+class GameStore(context: Context) : SaveStore {
     private val prefs = context.applicationContext.getSharedPreferences("game", Context.MODE_PRIVATE)
 
     fun bool(key: String): Boolean = prefs.getBoolean(key, false)
     fun setBool(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
-    fun int(key: String): Int = prefs.getInt(key, 0)
+    override fun keys(): Set<String> = prefs.all.keys
+    override fun int(key: String): Int = prefs.getInt(key, 0)
     fun setInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
-    fun string(key: String): String? = prefs.getString(key, null)
-    fun setString(key: String, value: String) = prefs.edit().putString(key, value).apply()
+    override fun string(key: String): String? = prefs.getString(key, null)
+    override fun setString(key: String, value: String) = prefs.edit().putString(key, value).apply()
 }
 
 object Haptics {

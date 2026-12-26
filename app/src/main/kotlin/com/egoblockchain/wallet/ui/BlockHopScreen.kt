@@ -88,6 +88,7 @@ import com.egoblockchain.egokit.BlockHop
 import com.egoblockchain.egokit.EgoChain
 import com.egoblockchain.egokit.HopInputs
 import com.egoblockchain.egokit.NodeLink
+import com.egoblockchain.egokit.NodeLinkSaves
 import com.egoblockchain.egokit.SplitMix64
 import com.egoblockchain.wallet.AppModel
 import com.egoblockchain.wallet.GameStore
@@ -417,7 +418,8 @@ fun BlockHopScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
     val view = LocalView.current
     val store = remember { GameStore(context) }
     val scope = rememberCoroutineScope()
-    var best by remember { mutableIntStateOf(store.int("blockhop.best")) }
+    val saves = remember(state.network, state.address) { NodeLinkSaves(store, state.network.key, state.address) }
+    var best by remember(saves) { mutableIntStateOf(saves.hopBest()) }
     var newBest by remember { mutableStateOf(false) }
     var zoneShown by remember { mutableStateOf<HopZone?>(null) }
     var showTop by remember { mutableStateOf(false) }
@@ -442,7 +444,7 @@ fun BlockHopScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
         newBest = g.metres > best
         if (newBest) {
             best = g.metres
-            store.setInt("blockhop.best", g.metres)
+            saves.setHopBest(g.metres)
         }
     }
     engine.onPaid = {

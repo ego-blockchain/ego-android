@@ -88,6 +88,7 @@ import androidx.lifecycle.viewModelScope
 import com.egoblockchain.egokit.EgoChain
 import com.egoblockchain.egokit.NodeLink
 import com.egoblockchain.egokit.NodeLinkPending
+import com.egoblockchain.egokit.NodeLinkSaves
 import com.egoblockchain.egokit.Service
 import com.egoblockchain.egokit.egoJson
 import com.egoblockchain.wallet.AppModel
@@ -133,8 +134,6 @@ private data class LinkResult(
 
 private const val INTRO_KEY = "nodelink.intro.v2"
 
-private val localSerializer = MapSerializer(String.serializer(), Int.serializer())
-
 private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: View, val net: EgoChain, val address: String) {
     var day by mutableStateOf<NodeLink.Day?>(null)
     var me by mutableStateOf<NodeLink.Me?>(null)
@@ -157,6 +156,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
     var fresh = false
         private set
     var reached by mutableIntStateOf(0)
+    private val saves = NodeLinkSaves(store, net.key, address)
 
     val paying: Boolean get() = GAME_EARNING && day?.open == true
 
@@ -197,11 +197,8 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
     fun unlocked(i: Int): Boolean = i <= reached || stars(i - 1) > 0
 
     private fun noteReached(me: NodeLink.Me?, today: Int, won: Int = -1) {
-        val key = "nodelink2.reached.${net.key}.$address"
-        val known = store.string(key)?.toIntOrNull()
-        val stored = known ?: (today - 30..today).maxOf { d -> (readLocal(d).keys.maxOrNull() ?: -1) + 1 }
-        reached = NodeLink.reached(me, maxOf(stored, won + 1))
-        store.setString(key, "$reached")
+        reached = NodeLink.reached(me, maxOf(saves.reached(today), won + 1))
+        saves.setReached(reached)
     }
 
     private suspend fun dayWithLevels(): NodeLink.Day {
@@ -215,31 +212,21 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         return withContext(Dispatchers.Default) { got.reaching(level, last) }
     }
 
-    private fun key(level: Int) = "nodelink2.${net.key}.${day?.day ?: 0}.$level"
-
-    private fun localKey(dayNumber: Int) = "nodelink2.local.${net.key}.$dayNumber"
-
-    private fun readLocal(dayNumber: Int): Map<Int, Int> {
-        val text = store.string(localKey(dayNumber)) ?: return emptyMap()
-        return runCatching { egoJson.decodeFromString(localSerializer, text) }.getOrNull()
-            ?.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }?.toMap() ?: emptyMap()
-    }
-
     private fun saveLocal() {
         val d = day ?: return
-        store.setString(localKey(d.day), egoJson.encodeToString(localSerializer, local.mapKeys { it.key.toString() }))
+        saves.setStars(local, d.day)
     }
 
     fun loadProgress() {
         val l = level ?: return
-        val saved = store.string(key(l.id))?.let { runCatching { egoJson.decodeFromString(LinkProgress.serializer(), it) }.getOrNull() }
+        val saved = saves.board(day?.day ?: 0, l.id)?.let { runCatching { egoJson.decodeFromString(LinkProgress.serializer(), it) }.getOrNull() }
         progress = if (saved != null && saved.turns.size == l.tiles.size) saved else LinkProgress(List(l.tiles.size) { 0 }, emptyList())
         online = lit()
     }
 
     private fun saveProgress() {
         val l = level ?: return
-        store.setString(key(l.id), egoJson.encodeToString(LinkProgress.serializer(), progress))
+        saves.setBoard(egoJson.encodeToString(LinkProgress.serializer(), progress), day?.day ?: 0, l.id)
     }
 
     fun leaveResult() {
@@ -376,7 +363,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         day = d
         me = d.me
         problem = null
-        local = readLocal(d.day)
+        local = saves.stars(d.day)
         if (newDay || (!fresh && !touched)) {
             idx = minOf(reached, d.levels.size - 1).coerceAtLeast(0)
             leaveResult()
