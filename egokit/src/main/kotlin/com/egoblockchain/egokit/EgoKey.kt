@@ -17,7 +17,7 @@ enum class EgoChain(val chainId: Int, val hrp: String, val title: String) {
 }
 
 object EgoNetwork {
-    const val MAINNET_LAUNCH: Long = 1_798_761_600L
+    const val MAINNET_LAUNCH: Long = 1_798_783_260L
 
     @Volatile
     var current: EgoChain = EgoChain.TESTNET
