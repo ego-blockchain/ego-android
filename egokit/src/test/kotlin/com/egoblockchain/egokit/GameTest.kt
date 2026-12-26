@@ -476,6 +476,20 @@ class NodeLinkTest {
     }
 
     @Test
+    fun theNextDayGoesOnFromTheLastLevel() {
+        val me = NodeLink.Me(
+            "egot1a", 1, 10, 1, 0, 0,
+            levels = mapOf("1" to NodeLink.Score(1, 1, 1), "hop" to NodeLink.Score(9, 0, 0)),
+            history = listOf(NodeLink.Payout(1, null, "hop", 9, 1, "paid"), NodeLink.Payout(1, 6, "nodelink", 9, 1, "paid")),
+        )
+        assertEquals(7, NodeLink.reached(me, 0))
+        assertEquals(12, NodeLink.reached(me, 12))
+        assertEquals(4, NodeLink.reached(null, 4))
+        assertEquals(0, NodeLink.reached(null, 0))
+        assertEquals(NodeLink.MAX_LEVELS - 1, NodeLink.reached(null, 9_000))
+    }
+
+    @Test
     fun aLiteDayBuildsItsBoardsHere() {
         val lite = """{"net":"testnet","mode":"instant","open":true,"opens_at":0,"day":20810,"ends_at":1798070400,"game_wallet":"egot1x","pot_uegoc":1000000000,"cap_uegoc":50000000,"min_balance_uegoc":100000000,"players":0,"total_points":0,"level_rules":"nodelink/v2","level_count":12,"me":null}"""
         val day = egoJson.decodeFromString(NodeLink.Day.serializer(), lite)
@@ -483,6 +497,13 @@ class NodeLinkTest {
         assertEquals(26, day.levels[0].par)
         assertEquals(NodeLink.level("testnet", 20810, 11), day.levels[11])
         assertFalse(day.needsBoards)
+        val far = day.reaching(40)
+        assertEquals(45, far.levels.size)
+        assertEquals(day.levels, far.levels.take(12))
+        assertEquals(NodeLink.level("testnet", 20810, 44), far.levels[44])
+        assertEquals(12, day.reaching(3).levels.size)
+        assertEquals(46, day.reaching(41, far).levels.size)
+        assertEquals(NodeLink.MAX_LEVELS, day.reaching(9_000).levels.size)
         val unknown = egoJson.decodeFromString(NodeLink.Day.serializer(), lite.replace("nodelink/v2", "nodelink/v3"))
         assertTrue(unknown.levels.isEmpty())
         assertTrue(unknown.needsBoards)

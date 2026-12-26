@@ -55,6 +55,8 @@ internal fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA
 
 object NodeLink {
     const val LEVEL_RULES = "nodelink/v2"
+    const val MAX_LEVELS = 5000
+    const val LEVELS_AHEAD = 5
 
     @Serializable
     data class Level(val id: Int, val w: Int, val h: Int, val hub: Int, val tiles: List<Int>, val par: Int)
@@ -133,6 +135,14 @@ object NodeLink {
         val holdUntil: Long? get() = me?.holdUntil
         val dailyCap: Long get() = me?.capUegoc ?: capUegoc
         val needsBoards: Boolean get() = levels.isEmpty() && (levelCount ?: 0) > 0
+
+        fun reaching(level: Int, last: Day? = null): Day {
+            val need = minOf(level + LEVELS_AHEAD, MAX_LEVELS)
+            if (levelRules != LEVEL_RULES || levels.size >= need) return this
+            val same = last != null && last.net == net && last.day == day && last.levelRules == levelRules && last.levels.size > levels.size
+            val have = if (same) last!!.levels else levels
+            return copy(givenLevels = have + (have.size until need).map { level(net, day, it) })
+        }
     }
 
     @Serializable
@@ -348,7 +358,14 @@ object NodeLink {
         return Level(index, w, h, hub, tiles, par)
     }
 
-    fun levels(net: String, day: Int, count: Int): List<Level> = (0 until count.coerceIn(0, 5000)).map { level(net, day, it) }
+    fun levels(net: String, day: Int, count: Int): List<Level> = (0 until count.coerceIn(0, MAX_LEVELS)).map { level(net, day, it) }
+
+    fun reached(me: Me?, stored: Int): Int {
+        val today = me?.levels?.keys?.mapNotNull { it.toIntOrNull() } ?: emptyList()
+        val paid = me?.history?.filter { !it.isHop }?.mapNotNull { it.level } ?: emptyList()
+        val next = ((today + paid).maxOrNull() ?: -1) + 1
+        return maxOf(stored, next).coerceIn(0, MAX_LEVELS - 1)
+    }
 
     suspend fun day(net: EgoChain, address: String): Day {
         val lite = dayAnswer(net, address, true)

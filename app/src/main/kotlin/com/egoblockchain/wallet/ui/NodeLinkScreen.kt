@@ -135,7 +135,7 @@ private const val INTRO_KEY = "nodelink.intro.v2"
 
 private val localSerializer = MapSerializer(String.serializer(), Int.serializer())
 
-private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: View, val net: EgoChain) {
+private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: View, val net: EgoChain, val address: String) {
     var day by mutableStateOf<NodeLink.Day?>(null)
     var me by mutableStateOf<NodeLink.Me?>(null)
     var top by mutableStateOf<List<NodeLink.Ranked>>(emptyList())
@@ -152,6 +152,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
     var lastReload = 0L
     private var online = 0
     private var attempt = 0
+    var reached by mutableIntStateOf(0)
 
     val paying: Boolean get() = GAME_EARNING && day?.open == true
 
@@ -189,7 +190,23 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
 
     fun stars(i: Int): Int = maxOf(me?.levels?.get(i.toString())?.stars ?: 0, local[i] ?: 0)
 
-    fun unlocked(i: Int): Boolean = i == 0 || stars(i - 1) > 0
+    fun unlocked(i: Int): Boolean = i <= reached || stars(i - 1) > 0
+
+    private fun noteReached(me: NodeLink.Me?, today: Int, won: Int = -1) {
+        val key = "nodelink2.reached.${net.key}.$address"
+        val known = store.string(key)?.toIntOrNull()
+        val stored = known ?: (today - 30..today).maxOf { d -> (readLocal(d).keys.maxOrNull() ?: -1) + 1 }
+        reached = NodeLink.reached(me, maxOf(stored, won + 1))
+        store.setString(key, "$reached")
+    }
+
+    private suspend fun dayWithLevels(): NodeLink.Day {
+        val got = withContext(Dispatchers.Default) { model.gameDay(net) }
+        noteReached(got.me, got.day)
+        val level = reached
+        val last = day
+        return withContext(Dispatchers.Default) { got.reaching(level, last) }
+    }
 
     private fun key(level: Int) = "nodelink2.${net.key}.${day?.day ?: 0}.$level"
 
@@ -279,6 +296,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         val stars = NodeLink.stars(moves.size, level.par)
         local = local + (level.id to maxOf(local[level.id] ?: 0, stars))
         saveLocal()
+        noteReached(null, d.day, level.id)
         if (!paying) {
             if (attempt == mine) result = LinkResult(level.id, stars, NodeLink.points(level, stars, 0), improved = true, practice = true)
             return
@@ -335,16 +353,14 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         flushPending()
         model.sendGameWins()
         try {
-            val d = withContext(Dispatchers.Default) { model.gameDay(net) }
+            val d = dayWithLevels()
             val newDay = d.day != day?.day
             day = d
             me = d.me
             problem = null
             local = readLocal(d.day)
             if (newDay) {
-                val done = d.me?.levels?.keys?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()
-                val first = d.levels.indexOfFirst { it.id !in done && (local[it.id] ?: 0) == 0 }
-                idx = if (first >= 0) first else maxOf(0, d.levels.size - 1)
+                idx = minOf(reached, d.levels.size - 1).coerceAtLeast(0)
                 leaveResult()
                 loadProgress()
             }
@@ -368,7 +384,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
 
     private suspend fun refreshDay() {
         try {
-            val d = withContext(Dispatchers.Default) { model.gameDay(net) }
+            val d = dayWithLevels()
             if (d.day == day?.day) {
                 day = d
                 me = d.me
@@ -409,7 +425,7 @@ fun NodeLinkScreen(model: AppModel, state: AppModel.State, kind: GameKind, onKin
     val context = LocalContext.current
     val view = LocalView.current
     val store = remember { GameStore(context) }
-    val g = remember(state.network, state.address) { NodeLinkGame(model, store, view, state.network) }
+    val g = remember(state.network, state.address) { NodeLinkGame(model, store, view, state.network, state.address) }
     LaunchedEffect(g) { g.load() }
     DisposableEffect(g) { onDispose { model.sendGameWinsBeforeLeaving() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { model.sendGameWinsBeforeLeaving() }
@@ -556,12 +572,13 @@ private fun LevelStrip(g: NodeLinkGame, day: NodeLink.Day) {
                 if (i > 0) {
                     Box(
                         Modifier.width(8.dp).height(2.dp).clip(CircleShape).background(
-                            if (g.stars(i - 1) > 0) Brush.horizontalGradient(listOf(NL.mint, NL.lime)) else SolidColor(NL.line),
+                            if (i <= g.reached || g.stars(i - 1) > 0) Brush.horizontalGradient(listOf(NL.mint, NL.lime)) else SolidColor(NL.line),
                         ),
                     )
                 }
                 val s = g.stars(i)
                 val open = g.unlocked(i)
+                val done = s > 0 || i < g.reached
                 val current = i == g.idx
                 val shape = RoundedCornerShape(9.dp)
                 Column(
@@ -579,12 +596,12 @@ private fun LevelStrip(g: NodeLinkGame, day: NodeLink.Day) {
                         Modifier
                             .size(29.dp)
                             .clip(shape)
-                            .then(if (s > 0) Modifier.background(NL.button) else Modifier.background(if (current) NL.tileOn else NL.panel))
+                            .then(if (done) Modifier.background(NL.button) else Modifier.background(if (current) NL.tileOn else NL.panel))
                             .border(if (current) 2.dp else 1.dp, if (current) NL.lime else NL.line, shape),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (open) {
-                            Text("${i + 1}", fontSize = 13.sp, fontWeight = FontWeight.Black, color = if (s > 0) NL.onButton else Color.White)
+                            Text("${i + 1}", fontSize = 13.sp, fontWeight = FontWeight.Black, color = if (done) NL.onButton else Color.White)
                         } else {
                             Icon(Icons.Filled.Lock, null, tint = NL.dim, modifier = Modifier.size(10.dp))
                         }
