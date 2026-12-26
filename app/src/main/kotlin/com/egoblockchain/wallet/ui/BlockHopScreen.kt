@@ -374,7 +374,7 @@ class HopEngine(private val view: View, private val scope: CoroutineScope) {
         val f = finisher
         val mine = attempt
         coins = Coins.Sending
-        if (GameChain.heightOfRun(r.run) != null) fetchSpare()
+        if (GameChain.heightOfRun(r.run) != null) fetchSpare(net, address)
         scope.launch {
             try {
                 val res = f(n, a, r.run, runs)

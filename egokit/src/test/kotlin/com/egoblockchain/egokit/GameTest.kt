@@ -455,8 +455,32 @@ class NodeLinkTest {
         val book = NodeLinkPending(file)
         book.add(NodeLinkPending.Item("testnet", 20000, 1, moves))
         assertEquals(moves, NodeLinkPending(file).all().first().moves)
-        book.replace(emptyList())
+        book.remove(NodeLinkPending.Item("testnet", 20000, 1, moves))
         assertTrue(NodeLinkPending(file).all().isEmpty())
+    }
+
+    @Test
+    fun aWinIsKeptUntilTheServerAnswers() {
+        val file = File.createTempFile("pending", ".json")
+        val book = NodeLinkPending(file)
+        val first = NodeLinkPending.Item("testnet", 20000, 8, listOf(1, 2), "egot1a")
+        val better = NodeLinkPending.Item("testnet", 20000, 8, listOf(1), "egot1a")
+        val other = NodeLinkPending.Item("testnet", 20000, 8, listOf(1, 2), "egot1b")
+        book.add(first)
+        book.add(other)
+        book.add(better)
+        assertEquals(listOf(other, better), NodeLinkPending(file).all())
+        book.remove(first)
+        assertEquals(listOf(other, better), book.all())
+        book.remove(better)
+        assertEquals(listOf(other), book.all())
+        assertTrue(NodeLinkPending.keeps(Service.Offline("No connection")))
+        assertTrue(NodeLinkPending.keeps(Service.Failure("Too fast, wait a minute")))
+        assertTrue(!NodeLinkPending.keeps(Service.Failure("That day is over. Today has new levels.")))
+        file.writeText("""[{"net":"testnet","day":20000,"level":3,"moves":[4]}]""")
+        assertEquals(3, book.all().first().level)
+        assertNull(book.all().first().address)
+        file.delete()
     }
 
     private fun digest(net: String, day: Int, count: Int): String {

@@ -153,6 +153,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
     private var online = 0
     private var attempt = 0
     private var touched = false
+    private var inFlight: NodeLinkPending.Item? = null
     var fresh = false
         private set
     var reached by mutableIntStateOf(0)
@@ -273,6 +274,12 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
             wave += 1
             val moves = progress.moves
             val mine = attempt
+            val d = day
+            if (paying && d != null) {
+                val win = NodeLinkPending.Item(net.key, d.day, l.id, moves, address)
+                inFlight = win
+                model.nodeLinkPending.add(win)
+            }
             model.viewModelScope.launch {
                 delay(750)
                 finish(l, moves, mine)
@@ -305,6 +312,7 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         local = local + (level.id to maxOf(local[level.id] ?: 0, stars))
         saveLocal()
         noteReached(null, d.day, level.id)
+        day = day?.reaching(reached)
         if (!paying) {
             if (attempt == mine) result = LinkResult(level.id, stars, NodeLink.points(level, stars, 0), improved = true, practice = true)
             return
@@ -313,8 +321,11 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
             sending = true
             result = LinkResult(level.id, stars, 0, improved = false, practice = false)
         }
+        val win = NodeLinkPending.Item(net.key, d.day, level.id, moves, address)
+        model.nodeLinkPending.add(win)
         try {
             val r = model.gameSolve(net, d.day, level.id, moves)
+            model.nodeLinkPending.remove(win)
             me = r.me
             val coins = r.payout?.uegoc
             val note = when (r.coins) {
@@ -346,14 +357,17 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
         } catch (e: CancellationException) {
             throw e
         } catch (e: Service.Offline) {
-            model.nodeLinkPending.add(NodeLinkPending.Item(net.key, d.day, level.id, moves))
             if (attempt != mine) return
             sending = false
             result = result?.copy(error = "No connection. Your solve is saved and is sent when the connection is back.")
         } catch (e: Exception) {
+            val kept = NodeLinkPending.keeps(e)
+            if (!kept) model.nodeLinkPending.remove(win)
             if (attempt != mine) return
             sending = false
-            result = result?.copy(error = e.message ?: "The solve wasn't saved.")
+            result = result?.copy(error = if (kept) "The game server is busy. Your solve is saved and is sent again soon." else e.message ?: "The solve wasn't saved.")
+        } finally {
+            if (inFlight == win) inFlight = null
         }
     }
 
@@ -413,21 +427,17 @@ private class NodeLinkGame(val model: AppModel, val store: GameStore, val view: 
 
     suspend fun flushPending() {
         if (!GAME_EARNING) return
-        val list = model.nodeLinkPending.all()
-        if (list.isEmpty()) return
-        val left = ArrayList<NodeLinkPending.Item>()
-        for (p in list) {
-            val chain = EgoChain.of(p.net) ?: continue
+        for (p in model.nodeLinkPending.all()) {
+            if (p == inFlight || p.net != net.key || (p.address ?: address) != address) continue
             try {
-                model.gameSolve(chain, p.day, p.level, p.moves)
+                model.gameSolve(net, p.day, p.level, p.moves)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Service.Offline) {
-                left.add(p)
             } catch (e: Exception) {
+                if (NodeLinkPending.keeps(e)) return
             }
+            model.nodeLinkPending.remove(p)
         }
-        model.nodeLinkPending.replace(left)
     }
 
     fun closeIntro() {

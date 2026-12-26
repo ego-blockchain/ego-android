@@ -429,7 +429,17 @@ object NodeLink {
 
 class NodeLinkPending(private val file: File) {
     @Serializable
-    data class Item(val net: String, val day: Int, val level: Int, val moves: List<Int>)
+    data class Item(val net: String, val day: Int, val level: Int, val moves: List<Int>, val address: String? = null) {
+        internal fun sameWin(o: Item) = net == o.net && day == o.day && level == o.level && address == o.address
+    }
+
+    companion object {
+        fun keeps(error: Exception): Boolean {
+            if (error is Service.Offline || error !is Service.Failure) return true
+            val why = error.message ?: return false
+            return why.startsWith("Too fast") || why.startsWith("The game server sent")
+        }
+    }
 
     private val serializer = ListSerializer(Item.serializer())
 
@@ -437,10 +447,10 @@ class NodeLinkPending(private val file: File) {
     fun all(): List<Item> = read()
 
     @Synchronized
-    fun add(item: Item) = write((read() + item).takeLast(30))
+    fun add(item: Item) = write((read().filterNot { it.sameWin(item) } + item).takeLast(200))
 
     @Synchronized
-    fun replace(items: List<Item>) = write(items)
+    fun remove(item: Item) = write(read().filter { it != item })
 
     private fun read(): List<Item> = runCatching { egoJson.decodeFromString(serializer, file.readText()) }.getOrDefault(emptyList())
 
